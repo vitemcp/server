@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { JsonSchema } from "xsschema";
 
+import { mergeObjectIntersections } from "./mergeObjectIntersections.js";
 import { withOwnKeysOnly } from "./ownKeysOnly.js";
 
 /**
@@ -62,8 +63,10 @@ const LENIENT_OPTIONS = new Map<string, Record<string, unknown>>([
  * open (see `LENIENT_OPTIONS`), which is what Valibot's converter is already
  * told, and that copy is advertised in place of the library's own.
  *
- * Converted inputs are closed with `strictInputSchema`. Outputs are left as
- * converted, since closing them would misdescribe results the schema allows.
+ * Converted inputs are closed with `strictInputSchema`. Outputs are not closed,
+ * since that would misdescribe results the schema allows; a Zod output's
+ * intersections of objects are merged instead (see `advertisedOutput`), and a
+ * native schema with one is advertised from the merged copy.
  *
  * Shared by `ViteMCP` and `EdgeViteMCP`, so what a tool advertises does not
  * depend on which of them serves it. Rejects when `convert` does, when a
@@ -98,14 +101,24 @@ export const toSdkSchema = async (
 
     assertDescribesArguments(json, io);
 
-    return lenient ? advertising(standard, json) : { "~standard": standard };
+    const advertised =
+      io === "output" ? advertisedOutput(json, standard.vendor) : json;
+
+    return lenient || advertised !== json
+      ? advertising(standard, advertised)
+      : { "~standard": standard };
   }
 
   const json = await convert(schema as StandardSchemaV1, io);
 
   assertDescribesArguments(json, io);
 
-  return advertising(standard, io === "input" ? strictInputSchema(json) : json);
+  return advertising(
+    standard,
+    io === "input"
+      ? strictInputSchema(json)
+      : advertisedOutput(json, standard.vendor),
+  );
 };
 
 /**
@@ -139,6 +152,16 @@ export const valibotToJsonSchema: JsonSchemaConverter = async (schema, io) => {
     typeMode: io,
   }) as JsonSchema;
 };
+
+/**
+ * An output schema as advertised: Zod's with its intersections of objects
+ * merged (see `mergeObjectIntersections`). Zod closes an output object whose
+ * undeclared keys it strips, so only its intersections allow no result at
+ * all. Another library's closed operand is a strict object, and its
+ * intersection is refused at runtime as well, so it is described as it is.
+ */
+const advertisedOutput = (json: JsonSchema, vendor: string): JsonSchema =>
+  vendor === "zod" ? mergeObjectIntersections(json) : json;
 
 /** `standard`, carrying `advertised` as its JSON Schema, input and output. */
 const advertising = <P extends StandardSchemaV1.Props>(

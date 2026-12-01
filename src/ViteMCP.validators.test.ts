@@ -870,3 +870,123 @@ describe("schemas that hold what JSON Schema cannot say", () => {
     });
   });
 });
+
+describe("Zod output schemas that intersect objects", () => {
+  // In output mode Zod closes each object to the keys it declares, and under
+  // `allOf` each operand refused the others' keys: the client rejected every
+  // result, though Zod had just produced it.
+  it("advertises the intersection as one object, and the client accepts the result", async () => {
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    server.addTool({
+      execute: async () => ({ a: "x", b: 1 }),
+      name: "merge",
+      outputSchema: z
+        .object({ a: z.string() })
+        .and(z.object({ b: z.number().optional() })),
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        const [tool] = (await client.listTools()).tools;
+
+        expect(tool.outputSchema).toMatchObject({
+          additionalProperties: false,
+          properties: { a: { type: "string" }, b: { type: "number" } },
+          required: ["a"],
+          type: "object",
+        });
+        expect(tool.outputSchema).not.toHaveProperty("allOf");
+
+        const result = await client.callTool({ arguments: {}, name: "merge" });
+
+        expect(result.isError).toBeFalsy();
+        expect(result.structuredContent).toEqual({ a: "x", b: 1 });
+      },
+      server,
+    });
+  });
+
+  it("leaves another library's intersection as converted", async () => {
+    // Valibot closes only a strict object, which refuses the other operand's
+    // keys at runtime too: merging would describe results it never returns.
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    server.addTool({
+      execute: async () => ({ a: "x" }),
+      name: "strict",
+      outputSchema: v.intersect([
+        v.strictObject({ a: v.string() }),
+        v.strictObject({ b: v.optional(v.number()) }),
+      ]),
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        const [tool] = (await client.listTools()).tools;
+
+        expect(tool.outputSchema).toHaveProperty("allOf");
+      },
+      server,
+    });
+  });
+
+  it("merges one nested in the result, too", async () => {
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    server.addTool({
+      execute: async () => ({
+        items: [{ a: "x", b: 1 }],
+        pair: { a: "y", b: 2 },
+      }),
+      name: "nested",
+      outputSchema: z.object({
+        items: z.array(
+          z.object({ a: z.string() }).and(z.object({ b: z.number() })),
+        ),
+        pair: z.object({ a: z.string() }).and(z.object({ b: z.number() })),
+      }),
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        // The client checks a result against the schema it was listed with.
+        await client.listTools();
+
+        const result = await client.callTool({ arguments: {}, name: "nested" });
+
+        expect(result.isError).toBeFalsy();
+        expect(result.structuredContent).toEqual({
+          items: [{ a: "x", b: 1 }],
+          pair: { a: "y", b: 2 },
+        });
+      },
+      server,
+    });
+  });
+
+  it("still validates with the library, which refuses what the schema does not allow", async () => {
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    server.addTool({
+      // Typed against the schema, which this result breaks on purpose.
+      execute: (async () => ({ a: "x" })) as never,
+      name: "missing",
+      outputSchema: z
+        .object({ a: z.string() })
+        .and(z.object({ b: z.number() })),
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        const result = await client.callTool({
+          arguments: {},
+          name: "missing",
+        });
+
+        expect(result.isError).toBe(true);
+      },
+      server,
+    });
+  });
+});
