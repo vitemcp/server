@@ -806,11 +806,18 @@ export class OAuthProxy {
   }
 
   /**
-   * Load upstream tokens from a ViteMCP JWT
+   * What a ViteMCP access token stands for: the upstream tokens it maps to,
+   * and the custom claims it carries (see `customClaimsPassthrough`). `null`
+   * for any token `loadUpstreamTokens` refuses.
+   *
+   * One verification and one lookup give both. `authenticate` runs on every
+   * request, so loading the claims separately would verify the token and read
+   * its mapping again each time.
    */
-  async loadUpstreamTokens(
-    vitemcpToken: string,
-  ): Promise<null | UpstreamTokenSet> {
+  async loadAccessToken(vitemcpToken: string): Promise<{
+    claims?: Record<string, unknown>;
+    upstreamTokens: UpstreamTokenSet;
+  } | null> {
     if (!this.jwtIssuer) {
       return null;
     }
@@ -844,7 +851,26 @@ export class OAuthProxy {
       `upstream:${this.issuerNs}:${mapping.upstreamTokenKey}`,
     )) as null | UpstreamTokenSet;
 
-    return upstreamTokens;
+    if (!upstreamTokens) {
+      return null;
+    }
+
+    // Read off the token rather than extracted from the upstream tokens again:
+    // these are the claims the proxy vouched for when it issued it. With
+    // passthrough off, none are handed on, even from a token issued while it
+    // was on.
+    const claims = this.claimsExtractor?.customClaimsOf(result.claims);
+
+    return { ...(claims ? { claims } : {}), upstreamTokens };
+  }
+
+  /**
+   * Load upstream tokens from a ViteMCP JWT
+   */
+  async loadUpstreamTokens(
+    vitemcpToken: string,
+  ): Promise<null | UpstreamTokenSet> {
+    return (await this.loadAccessToken(vitemcpToken))?.upstreamTokens ?? null;
   }
 
   /**

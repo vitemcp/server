@@ -43,6 +43,21 @@ export class ClaimsExtractor {
   }
 
   /**
+   * The claims of a token this proxy issued that came from upstream: all but
+   * its own, which are the ones never copied from upstream. `null` when there
+   * are none — an opaque upstream token, or passthrough found nothing.
+   */
+  customClaimsOf(
+    tokenClaims: Record<string, unknown>,
+  ): null | Record<string, unknown> {
+    const custom = Object.entries(tokenClaims).filter(
+      ([key]) => !this.PROTECTED_CLAIMS.has(key),
+    );
+
+    return custom.length > 0 ? Object.fromEntries(custom) : null;
+  }
+
+  /**
    * Extract claims from a token (access token or ID token)
    */
   async extract(

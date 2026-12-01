@@ -667,6 +667,10 @@ in. Standard JWT claims (`aud`, `iss`, `exp`, `iat`, `nbf`, `jti`, `client_id`)
 are never copied. Only JWT-format tokens are inspected — opaque tokens are
 skipped silently.
 
+A provider's session carries them as `claims`, left unset when there are none.
+Driving the proxy directly, `authProxy.loadAccessToken(token)` returns them
+beside the upstream tokens.
+
 Using them for authorization:
 
 ```typescript

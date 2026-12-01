@@ -73,7 +73,10 @@ export interface GenericOAuthProviderConfig extends AuthProviderConfig {
 export interface OAuthSession {
   /** The upstream OAuth access token */
   accessToken: string;
-  /** Additional claims extracted from the token (if customClaimsPassthrough enabled) */
+  /**
+   * Custom claims passed through from the upstream tokens (see
+   * `customClaimsPassthrough`). Unset when there are none.
+   */
   claims?: Record<string, unknown>;
   /** Token expiration time (Unix timestamp in seconds) */
   expiresAt?: number;
@@ -153,13 +156,13 @@ export abstract class AuthProvider<
       return undefined;
     }
 
-    const upstreamTokens = await this.proxy.loadUpstreamTokens(token);
+    const loaded = await this.proxy.loadAccessToken(token);
 
-    if (!upstreamTokens) {
+    if (!loaded) {
       return undefined;
     }
 
-    return this.createSession(upstreamTokens);
+    return this.createSession(loaded.upstreamTokens, loaded.claims);
   }
 
   /**
@@ -223,10 +226,14 @@ export abstract class AuthProvider<
   protected abstract createProxy(): OAuthProxy;
 
   /**
-   * Create a session object from upstream tokens.
+   * Create a session object from upstream tokens, and the custom claims the
+   * caller's token carries.
    * Override in subclasses to add provider-specific session data.
    */
-  protected createSession(upstreamTokens: UpstreamTokenSet): TSession {
+  protected createSession(
+    upstreamTokens: UpstreamTokenSet,
+    claims?: Record<string, unknown>,
+  ): TSession {
     // Counted from when the upstream token was issued. This runs on every
     // request, so counting from now put `expiresAt` a full lifetime away each
     // time, and a token minutes from lapsing looked freshly minted. Storage
@@ -237,6 +244,9 @@ export abstract class AuthProvider<
 
     return {
       accessToken: upstreamTokens.accessToken,
+      // Typed and documented, and never set: a `canAccess` reading a role
+      // from it, as the guide's own example does, refused everyone.
+      ...(claims ? { claims } : {}),
       expiresAt: upstreamTokens.expiresIn
         ? Math.floor(issuedAt / 1000) + upstreamTokens.expiresIn
         : undefined,

@@ -193,9 +193,9 @@ describe("OAuthProvider", () => {
       const authenticateWith = async (authorization: string) => {
         const provider = new OAuthProvider(baseConfig);
         const lookup = vi
-          .spyOn(provider.getProxy(), "loadUpstreamTokens")
+          .spyOn(provider.getProxy(), "loadAccessToken")
           .mockImplementation(async (token) =>
-            token === "AbC9" ? upstreamTokens : null,
+            token === "AbC9" ? { upstreamTokens } : null,
           );
 
         try {
@@ -747,6 +747,62 @@ describe("session expiresAt", () => {
 
       expect(session?.accessToken).toBe("upstream-access-token");
       expect(session?.expiresAt).toBeUndefined();
+    } finally {
+      provider.destroy();
+    }
+  });
+});
+
+describe("session claims", () => {
+  const config = {
+    allowedRedirectUriPatterns: ["https://client.example.com/*"],
+    authorizationEndpoint: "https://auth.example.com/authorize",
+    baseUrl: "http://localhost:8000",
+    clientId: "test-client-id",
+    clientSecret: "test-client-secret",
+    consentRequired: false,
+    tokenEndpoint: "https://auth.example.com/token",
+  };
+
+  /** An upstream JWT carrying `claims`. Passthrough decodes it unverified. */
+  const upstreamJwt = (claims: Record<string, unknown>): string =>
+    [{ alg: "RS256", typ: "JWT" }, claims]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+      .concat("signature")
+      .join(".");
+
+  it("carries the custom claims the upstream token passed through", async () => {
+    const provider = new OAuthProvider(config);
+
+    try {
+      const session = await signIn(provider, {
+        access_token: upstreamJwt({
+          aud: "upstream-api",
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          iss: "https://auth.example.com",
+          role: "admin",
+          sub: "user-1",
+        }),
+        token_type: "Bearer",
+      });
+
+      expect(session?.claims).toEqual({ role: "admin", sub: "user-1" });
+    } finally {
+      provider.destroy();
+    }
+  });
+
+  it("leaves them unset for an opaque upstream token", async () => {
+    const provider = new OAuthProvider(config);
+
+    try {
+      const session = await signIn(provider, {
+        access_token: "upstream-access-token",
+        token_type: "Bearer",
+      });
+
+      expect(session).toBeDefined();
+      expect(session).not.toHaveProperty("claims");
     } finally {
       provider.destroy();
     }

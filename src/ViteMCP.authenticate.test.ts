@@ -434,15 +434,17 @@ describe("authenticate gate", () => {
       tokenEndpoint: `${baseUrl}/token`,
     });
     const lookup = vi
-      .spyOn(auth.getProxy(), "loadUpstreamTokens")
+      .spyOn(auth.getProxy(), "loadAccessToken")
       .mockImplementation(async (token) =>
         token === "AbC9"
           ? {
-              accessToken: "upstream",
-              expiresIn: 3600,
-              issuedAt: new Date(),
-              scope: [],
-              tokenType: "Bearer",
+              upstreamTokens: {
+                accessToken: "upstream",
+                expiresIn: 3600,
+                issuedAt: new Date(),
+                scope: [],
+                tokenType: "Bearer",
+              },
             }
           : null,
       );
