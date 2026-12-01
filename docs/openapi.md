@@ -255,9 +255,9 @@ timed-out tool call stops the HTTP request it started.
 ### Output schemas
 
 `outputSchema: true` declares each tool's output schema from the operation's
-2xx JSON responses. An operation declaring several — a 200 with the result
-beside a 202 with a job reference, say — accepts a response matching any of
-them.
+2xx JSON responses, the `2XX` range included. An operation declaring several —
+a 200 with the result beside a 202 with a job reference, say — accepts a
+response matching any of them.
 
 It is off by default. MCP makes a declared output schema binding and the SDK
 rejects a result that does not validate against it, so on a document whose

@@ -1025,13 +1025,15 @@ describe("reading the response", () => {
     });
 
     it.each([
-      { payload: { id: "job-1" }, status: 200 },
-      { payload: { jobId: "job-1" }, status: 202 },
+      { other: "202", payload: { id: "job-1" }, status: 200 },
+      { other: "202", payload: { jobId: "job-1" }, status: 202 },
+      { other: "2XX", payload: { id: "job-1" }, status: 200 },
+      { other: "2XX", payload: { jobId: "job-1" }, status: 202 },
     ])(
-      "returns a $status matching its own schema as structured content",
-      async ({ payload, status }) => {
+      "returns a $status matching its own schema as structured content, beside a 200 and a $other",
+      async ({ other, payload, status }) => {
         const { client } = await withRecordedCalls(
-          jobs({ "200": requiring("id"), "202": requiring("jobId") }),
+          jobs({ "200": requiring("id"), [other]: requiring("jobId") }),
           { outputSchema: true },
           () =>
             new Response(JSON.stringify(payload), {

@@ -267,6 +267,10 @@ const MAX_OUTPUT_SCHEMA_DEFINITIONS = 100;
  * Declared from the first alone, a valid 202 failed validation against the
  * 200's schema, and the call that got it was reported as an error.
  *
+ * The `2XX` range counts as a success like any 2xx code. Left out, it was the
+ * same failure: a 202 answering with the range's shape was checked against the
+ * 200's alone.
+ *
  * Every success has to qualify, or no schema is declared. MCP requires
  * `structuredContent` to be an object, so a success that is an array, a scalar
  * or empty — a 204 — could not be returned against any schema, and the tool
@@ -277,7 +281,7 @@ const buildOutputSchema = (
   normalizer: SchemaNormalizer,
 ): JsonSchemaObject | undefined => {
   const statuses = Object.keys(route.responses)
-    .filter((code) => /^2\d\d$/.test(code))
+    .filter((code) => /^2(?:\d\d|XX)$/.test(code))
     .sort();
   const alternatives = new Map<string, OpenApiSchema>();
 

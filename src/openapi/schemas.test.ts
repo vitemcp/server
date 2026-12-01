@@ -1087,6 +1087,23 @@ describe("output schemas", () => {
     });
   });
 
+  it("counts the 2XX range as a success", () => {
+    // Left out, a 202 answering with the range's shape was checked against the
+    // 200's alone, and failed.
+    const [{ binding }] = bind(
+      documentResponding({
+        "200": json(requiring("id")),
+        "2XX": json(requiring("jobId")),
+      }),
+      true,
+    );
+
+    expect(binding.outputSchema).toEqual({
+      anyOf: [requiring("id"), requiring("jobId")],
+      type: "object",
+    });
+  });
+
   it("collects the definitions each alternative references", () => {
     const [{ binding }] = bind(
       documentResponding(
@@ -1127,6 +1144,7 @@ describe("output schemas", () => {
 
   it.each<[string, string, OpenApiResponse]>([
     ["an empty 204", "204", {}],
+    ["an empty 2XX range", "2XX", {}],
     ["an array", "202", json({ items: { type: "string" }, type: "array" })],
     [
       "a text/plain body",
