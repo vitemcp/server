@@ -1189,6 +1189,7 @@ export class OAuthProxy {
     }
 
     const tokens = await this.parseTokenResponse(tokenResponse);
+    await this.verifyUpstreamAccessToken(tokens.access_token, "access_denied");
 
     return {
       accessToken: tokens.access_token,
@@ -1453,6 +1454,7 @@ export class OAuthProxy {
     }
 
     const tokens = await this.parseTokenResponse(tokenResponse);
+    await this.verifyUpstreamAccessToken(tokens.access_token, "invalid_grant");
 
     // The client goes on to use either the rotated token or, when the upstream
     // did not rotate, the one it already holds; bind whichever that is. A
@@ -2190,6 +2192,7 @@ export class OAuthProxy {
     }
 
     const tokens = await this.parseTokenResponse(tokenResponse);
+    await this.verifyUpstreamAccessToken(tokens.access_token, "invalid_grant");
 
     // Handle token rotation: if upstream doesn't return new refresh token,
     // preserve the original one
@@ -2464,6 +2467,30 @@ export class OAuthProxy {
     return effectivePatterns.some((pattern) =>
       this.matchesPattern(url, pattern),
     );
+  }
+
+  /**
+   * Runs the configured `tokenVerifier` over an access token the upstream has
+   * just issued, before it is stored or reaches a client. Accepted and never
+   * called, the option let through every token a server had set it to refuse.
+   *
+   * RFC 6749 names the refusal differently at each endpoint: `access_denied`
+   * for an authorization response (§4.1.2.1), `invalid_grant` for a token
+   * response (§5.2). The verifier's own reason is not passed on: it describes
+   * the token.
+   */
+  private async verifyUpstreamAccessToken(
+    accessToken: string,
+    errorCode: "access_denied" | "invalid_grant",
+  ): Promise<void> {
+    const result = await this.config.tokenVerifier?.verify(accessToken);
+
+    if (result && !result.valid) {
+      throw new OAuthProxyError(
+        errorCode,
+        "Upstream access token failed verification",
+      );
+    }
   }
 }
 

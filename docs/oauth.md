@@ -385,7 +385,7 @@ interface OAuthProxyConfig {
   // Storage
   encryptionKey?: false | string; // auto-generated if absent
   tokenStorage?: TokenStorage; // default: MemoryTokenStorage
-  tokenVerifier?: TokenVerifier; // custom JWT verification
+  tokenVerifier?: TokenVerifier; // verifies upstream access tokens
 }
 ```
 
@@ -848,8 +848,14 @@ const authProxy = new OAuthProxy({
 
 ## JWKS verification
 
-For asymmetric verification (RS256/ES256) or verifying tokens across services,
-use `JWKSVerifier` in place of the default HS256 issuer. It requires the
+Set `tokenVerifier` to verify each access token the upstream issues, on code
+exchange and on refresh. A token that fails is refused — `access_denied` on the
+callback, `invalid_grant` on refresh — and the client gets no tokens. It does
+not replace the HS256 issuer: the proxy still signs the tokens it hands out.
+
+`JWKSVerifier` checks RS256/ES256 tokens against the provider's published keys,
+so it needs a provider whose access tokens are JWTs. GitHub's and Google's are
+opaque: with it set, every sign-in through them is refused. It requires the
 optional `jose` peer dependency:
 
 ```bash

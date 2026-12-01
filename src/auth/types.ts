@@ -324,7 +324,10 @@ export interface OAuthProxyConfig {
   scopes?: string[];
   /** Custom token storage backend */
   tokenStorage?: TokenStorage;
-  /** Custom token verifier for validating upstream tokens */
+  /**
+   * Verifies each access token the upstream issues, on code exchange and on
+   * refresh. A token it rejects is refused, and no tokens are issued for it.
+   */
   tokenVerifier?: TokenVerifier;
   /** Transaction TTL in seconds (default: 600) */
   transactionTtl?: number;
