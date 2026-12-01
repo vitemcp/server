@@ -1428,9 +1428,37 @@ describe("resolveBaseUrl", () => {
     );
   });
 
+  it.each([
+    ["omits", undefined],
+    ["empties", []],
+  ])(
+    "calls the root of where the document came from when it %s servers",
+    (_, servers) => {
+      // OpenAPI's default for an omitted or empty `servers` is `/`, resolved
+      // like any relative entry.
+      expect(
+        resolveBaseUrl(
+          servers,
+          "https://api.example.test/spec/openapi.json",
+          undefined,
+        ),
+      ).toBe("https://api.example.test");
+    },
+  );
+
+  it("prefers an explicit override to the default server", () => {
+    expect(
+      resolveBaseUrl(
+        undefined,
+        "https://api.example.test/spec/openapi.json",
+        "https://staging.example.test/v1/",
+      ),
+    ).toBe("https://staging.example.test/v1");
+  });
+
   it("explains itself when the document names no server at all", () => {
     expect(() => resolveBaseUrl(undefined, undefined, undefined)).toThrow(
-      /declares no `servers`/,
+      /declares no `servers`, and was not loaded from an http\(s\) URL/,
     );
   });
 });

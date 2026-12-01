@@ -18,8 +18,8 @@ export type ContextualHeaders<T extends ViteMCPAuth> =
 export type FromOpenAPIOptions<T extends ViteMCPAuth = ViteMCPAuth> = {
   /**
    * Overrides the base URL resolved from the document's `servers`. Required
-   * when the document has no `servers` entry, or has a relative one and was
-   * not loaded from an http(s) URL.
+   * when the document was not loaded from an http(s) URL and has no `servers`
+   * entry, or a relative one.
    */
   baseUrl?: string;
 

@@ -287,8 +287,10 @@ document's. Server variables are substituted with their defaults.
 
 A relative entry is resolved against wherever the document was loaded from —
 Swagger's own Petstore ships `servers: [{ url: "/api/v3" }]`, which a validator
-accepts and an HTTP client cannot use. If the document was not loaded from an
-http(s) URL there is nothing to resolve it against, and `baseUrl` is required.
+accepts and an HTTP client cannot use. A document with no `servers` at all
+means `/`, OpenAPI's default, which resolves the same way. If the document was
+not loaded from an http(s) URL there is nothing to resolve either against, and
+`baseUrl` is required.
 
 `baseUrl` overrides all of it, which is also how you point a tool set at a
 staging host.

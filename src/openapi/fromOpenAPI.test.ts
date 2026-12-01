@@ -104,6 +104,18 @@ const DOCUMENT = {
   servers: [{ url: "/api/v3" }],
 };
 
+/**
+ * Part of the same API, described with no `servers` at all. OpenAPI's default
+ * is then `/`, the root of wherever the document was served from, so its path
+ * carries the prefix itself.
+ */
+const SERVERLESS_DOCUMENT = {
+  components: DOCUMENT.components,
+  info: DOCUMENT.info,
+  openapi: DOCUMENT.openapi,
+  paths: { "/api/v3/pets/{petId}": DOCUMENT.paths["/pets/{petId}"] },
+};
+
 const PETS = new Map<number, { id: number; name: string; tag?: string }>([
   [7, { id: 7, name: "Rex", tag: "dog" }],
 ]);
@@ -122,6 +134,10 @@ beforeAll(async () => {
 
     if (url.pathname === "/openapi.json") {
       return json(response, 200, DOCUMENT);
+    }
+
+    if (url.pathname === "/docs/serverless.json") {
+      return json(response, 200, SERVERLESS_DOCUMENT);
     }
 
     const pet = /^\/api\/v3\/pets\/(\d+)$/.exec(url.pathname);
@@ -288,6 +304,23 @@ describe("fromOpenAPI, end to end against a real API", () => {
       name: "Rex",
       tag: "dog",
     });
+
+    await client.close();
+  });
+
+  it("calls the root of the document's own origin when it names no server", async () => {
+    const client = await connect(
+      await fromOpenAPI({
+        spec: new URL("/docs/serverless.json", specUrl).toString(),
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: { petId: 7 },
+      name: "getPetById",
+    });
+
+    expect(result.structuredContent).toEqual({ id: 7, name: "Rex" });
 
     await client.close();
   });

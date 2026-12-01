@@ -167,3 +167,43 @@ describe("extractRoutes, path items declared by $ref", () => {
     expect(labels(routes)).toEqual(["get /pets ()"]);
   });
 });
+
+describe("extractRoutes, servers", () => {
+  const servers = (url: string) => [{ url }];
+
+  it("takes the operation's servers over the path item's", () => {
+    const [route] = extractRoutes(
+      document({
+        paths: {
+          "/pets": {
+            get: { ...get().get, servers: servers("https://op.example.test") },
+            servers: servers("https://path.example.test"),
+          },
+        },
+      }),
+    );
+
+    expect(route.servers).toEqual(servers("https://op.example.test"));
+  });
+
+  it("reads an empty list as no override", () => {
+    // Taken as an override, `servers: []` hid the path item's servers, and
+    // the document's below them.
+    const routes = extractRoutes(
+      document({
+        paths: {
+          "/pets": {
+            get: { ...get().get, servers: [] },
+            servers: servers("https://path.example.test"),
+          },
+          "/toys": { get: { ...get().get, servers: [] }, servers: [] },
+        },
+      }),
+    );
+
+    expect(routes.map((route) => route.servers)).toEqual([
+      servers("https://path.example.test"),
+      undefined,
+    ]);
+  });
+});

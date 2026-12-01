@@ -75,7 +75,11 @@ export const extractRoutes = (document: OpenApiDocument): HttpRoute[] => {
           ? resolve<OpenApiRequestBody>(document, operation.requestBody)
           : undefined,
         responses,
-        servers: operation.servers ?? pathItem.servers,
+        // An empty override is no override: taken as one, `servers: []` on an
+        // operation hid the servers its path item or document names.
+        servers: [operation.servers, pathItem.servers].find(
+          (candidate) => candidate !== undefined && candidate.length > 0,
+        ),
         summary: operation.summary,
         tags: operation.tags ?? [],
       });

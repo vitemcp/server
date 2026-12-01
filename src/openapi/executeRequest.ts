@@ -163,8 +163,16 @@ export const resolveBaseUrl = (
   const server = servers?.[0];
 
   if (!server?.url) {
+    // OpenAPI's default for an omitted or empty `servers` is one server at
+    // `/`, which resolves against wherever the document was loaded from.
+    // Refused, a document published by its own API without a `servers` entry
+    // needed `baseUrl`, though it says where its calls go.
+    if (origin) {
+      return trimSlash(new URL("/", origin).toString());
+    }
+
     throw new Error(
-      "The OpenAPI document declares no `servers`, so there is no address to call. Pass `baseUrl` to fromOpenAPI().",
+      "The OpenAPI document declares no `servers`, and was not loaded from an http(s) URL, so there is no address to call. Pass `baseUrl` to fromOpenAPI().",
     );
   }
 
