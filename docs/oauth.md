@@ -43,6 +43,12 @@ This is the complete OAuth reference. For the abbreviated version, see
 Two PKCE pairs are in play: one between client and proxy, one between proxy and
 upstream. Neither party ever sees the other's verifier.
 
+Set `forwardPkce: true` to send the client's S256 challenge upstream in step 4
+instead of the proxy's. The upstream code then waits for step 7 rather than
+being exchanged in step 5: the proxy checks the client's verifier and redeems the
+code with it. A client that sends a `plain` challenge or none still gets the
+proxy's own pair upstream.
+
 If the provider answers step 5 with an error instead of a code — the user denied
 access on its screen, say — the proxy ends the flow there. It sends the error to
 the client in place of step 6: `error` and `error_description` on the redirect
