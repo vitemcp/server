@@ -831,6 +831,35 @@ describe("OAuthProxy client authentication", () => {
       expect(response.status).toBe(400);
       expect(body.error).toBe("invalid_client_metadata");
     });
+
+    // RFC 7591 §2: the keys go by value or by reference, never both.
+    it("refuses a client that sends both jwks and jwks_uri, and stores nothing", async () => {
+      const tokenStorage = new MemoryTokenStorage();
+      const http = serve(makeProxy({ tokenStorage }));
+      const { body, response } = await http.register({
+        jwks: { keys: [] },
+        jwks_uri: "https://client.example.com/jwks.json",
+      });
+
+      expect(response.status).toBe(400);
+      expect(body.error).toBe("invalid_client_metadata");
+      expect(tokenStorage.size()).toBe(0);
+    });
+
+    it.each([
+      { label: "only jwks", metadata: { jwks: { keys: [] } } },
+      {
+        label: "only jwks_uri",
+        metadata: { jwks_uri: "https://client.example.com/jwks.json" },
+      },
+      { label: "null for both", metadata: { jwks: null, jwks_uri: null } },
+    ])("registers a client that sends $label", async ({ metadata }) => {
+      const http = serve(makeProxy());
+      const { body, response } = await http.register(metadata);
+
+      expect(response.status).toBe(201);
+      expect(body.client_id).toBeTruthy();
+    });
   });
 
   describe("the token endpoint", () => {

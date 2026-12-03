@@ -904,6 +904,17 @@ export class OAuthProxy {
       }
     }
 
+    // RFC 7591 §2: a client's keys are passed by value or by reference, and
+    // the two MUST NOT both be present in a request or a response. Such a
+    // client was stored and both were echoed back. A JSON body may send null
+    // for either, which is not present.
+    if (request.jwks != null && request.jwks_uri != null) {
+      throw new OAuthProxyError(
+        "invalid_client_metadata",
+        "jwks and jwks_uri must not both be present",
+      );
+    }
+
     // Generate proxy-specific credentials for this MCP client.
     // We deliberately do NOT return the upstream provider's client_id/secret here:
     // exposing those would (a) leak credentials to every MCP client and (b) let a
