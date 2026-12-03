@@ -1170,7 +1170,10 @@ export class OAuthProxy {
       proxyCodeChallenge: proxyPkce.challenge,
       proxyCodeVerifier: proxyPkce.verifier,
       scope: params.scope ? params.scope.split(" ") : this.config.scopes || [],
-      state: params.state || this.generateId(),
+      // The client's own, or none. One made up here went back to a client
+      // that had sent none, which a client relying on PKCE alone may take for
+      // an error: oauth4webapi does, by default.
+      state: params.state ?? "",
       upstreamIssuer: this.getUpstreamIssuer(),
     };
 
@@ -2117,8 +2120,8 @@ export class OAuthProxy {
   /**
    * Send the user's browser back to the client's registered callback with how
    * its request came out: a code, or an error (RFC 6749 §4.1.2). The `state`
-   * the client sent goes with either, and so does the issuer, so that the
-   * client can detect an AS mix-up (RFC 9207 §2).
+   * the client sent goes with either, if it sent one, and so does the issuer,
+   * so that the client can detect an AS mix-up (RFC 9207 §2).
    */
   private redirectToClient(
     transaction: OAuthTransaction,
@@ -2132,7 +2135,12 @@ export class OAuthProxy {
       }
     }
 
-    redirectUrl.searchParams.set("state", transaction.state);
+    // RFC 6749 §4.1.2: returned only to a client that sent one. An empty one
+    // is none (§3.1).
+    if (transaction.state) {
+      redirectUrl.searchParams.set("state", transaction.state);
+    }
+
     redirectUrl.searchParams.set("iss", this.config.baseUrl);
 
     return new Response(null, {
