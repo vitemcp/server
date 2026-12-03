@@ -6,7 +6,8 @@
  */
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { StandardSchemaV1 } from "@standard-schema/spec";
-import { Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
 import { z } from "zod";
 
 import { formatBytes } from "../formatBytes.js";
@@ -193,6 +194,71 @@ const invalidRequest = (description: string): Response =>
     { status: 400 },
   );
 
+/**
+ * The handler a route was registered with. Mounting an app that has its own
+ * error handler into another one (`route()`) wraps each of its handlers, once
+ * per mount, and keeps the one it wrapped under this key.
+ */
+const registeredHandler = (handler: MiddlewareHandler): MiddlewareHandler => {
+  const wrapped = (handler as { __COMPOSED_HANDLER?: MiddlewareHandler })
+    .__COMPOSED_HANDLER;
+
+  return typeof wrapped === "function" ? registeredHandler(wrapped) : handler;
+};
+
+/**
+ * The middleware Hono matched for this request that was registered after the
+ * route now running, however it was registered: with `use()`, on a route
+ * group, or under a method.
+ *
+ * Middleware is what takes `next`. A handler that takes only the context
+ * cannot let a request through, so it is a route of its own — a fallback, a
+ * custom 404 — and is left out: it does not replace the MCP endpoint.
+ */
+const laterMiddleware = (
+  c: Context,
+): { handler: MiddlewareHandler; index: number }[] => {
+  let routes: { handler: unknown }[];
+
+  try {
+    // Read from the request first. An app mounted in one that was built from
+    // another copy of hono is handed that copy's request, which this copy's
+    // helper cannot read.
+    routes = c.req.matchedRoutes ?? matchedRoutes(c);
+  } catch {
+    return [];
+  }
+
+  return routes
+    .map((route, index) => ({
+      handler: route.handler as MiddlewareHandler,
+      index,
+    }))
+    .filter(
+      ({ handler, index }) =>
+        index > c.req.routeIndex && registeredHandler(handler).length !== 1,
+    );
+};
+
+/**
+ * The request with a body that can still be read. Middleware that read it
+ * through `c.req` used the original up, and left Hono's copy of it behind.
+ */
+const readableRequest = async (c: Context): Promise<Request> => {
+  const request = c.req.raw;
+
+  if (!request.bodyUsed) {
+    return request;
+  }
+
+  return new Request(request.url, {
+    body: await c.req.arrayBuffer(),
+    headers: request.headers,
+    method: request.method,
+    signal: request.signal,
+  });
+};
+
 export class EdgeViteMCP {
   #description: string | undefined;
   #handler: null | ReturnType<typeof createMcpHandler> = null;
@@ -222,6 +288,23 @@ export class EdgeViteMCP {
       options.maxToolInputElements,
     );
     this.#mcpPath = options.mcpPath ?? "/mcp";
+
+    // A route on the app, so that middleware added through `getApp()` runs in
+    // front of it. Answered before the app saw the request, the endpoint went
+    // past every middleware: an auth check on it let each request through.
+    this.#honoApp.post(
+      this.#mcpPath,
+      this.#behindMiddleware((request) => this.#handleMcpRequest(request)),
+    );
+
+    // Any other method on the MCP path is the SDK's to answer, with a 405.
+    // From the not-found handler rather than a route, so that a route the app
+    // adds for one, such as a CORS preflight, still answers.
+    this.#honoApp.notFound(async (c) =>
+      c.req.path === this.#mcpPath
+        ? this.#handleMcpRequest(await readableRequest(c))
+        : c.text("404 Not Found", 404),
+    );
   }
 
   // As on `ViteMCP`, an entry added under a key already in use replaces the
@@ -249,43 +332,100 @@ export class EdgeViteMCP {
     return this;
   }
 
-  /** Main entry point for edge runtimes. */
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
+  /**
+   * Main entry point for edge runtimes.
+   *
+   * The runtime's bindings and execution context are passed on to the app, so
+   * middleware can read them: on Cloudflare Workers, `c.env` is where a secret
+   * to check a request against comes from.
+   */
+  async fetch(
+    request: Request,
+    env?: unknown,
+    executionContext?: unknown,
+  ): Promise<Response> {
+    return this.#honoApp.fetch(
+      request,
+      env as Parameters<Hono["fetch"]>[1],
+      executionContext as Parameters<Hono["fetch"]>[2],
+    );
+  }
 
-    if (url.pathname === this.#mcpPath) {
-      let capped: null | Request;
+  /**
+   * The Hono app, for adding custom routes and middleware alongside the MCP
+   * endpoint. Middleware runs in front of the MCP endpoint as well.
+   */
+  getApp(): Hono {
+    return this.#honoApp;
+  }
 
-      try {
-        capped = await readCappedRequest(request, this.#maxBodySize);
-      } catch (error) {
-        // A body that aborts mid-stream rejects here. Answer it, as the Node
-        // transport does, rather than let the rejection escape the handler.
-        this.#logger.debug(`[EdgeViteMCP] request body failed:`, error);
+  /**
+   * Wraps the MCP route so that middleware registered on the app runs in front
+   * of it.
+   *
+   * Hono runs what matches a request in the order it was registered, and the
+   * MCP route is registered in the constructor, before `getApp()` can be
+   * called. It answers without calling `next()`, so middleware registered
+   * afterwards would never run for it. The route runs that middleware itself
+   * instead, with the MCP response where the rest of the chain would be.
+   */
+  #behindMiddleware(
+    respond: (request: Request) => Promise<Response>,
+  ): (c: Context) => Promise<Response> {
+    return async (c) => {
+      const middleware = laterMiddleware(c);
 
-        return invalidRequest("Request body could not be read");
+      if (middleware.length === 0) {
+        return respond(c.req.raw);
       }
 
-      if (!capped) {
-        return invalidRequest(
-          `Request body exceeds ${formatBytes(this.#maxBodySize)}`,
+      const routeIndex = c.req.routeIndex;
+      let reached = -1;
+
+      // As Hono's own compose runs a chain, ending in the MCP response.
+      const dispatch = async (position: number): Promise<void> => {
+        if (position <= reached) {
+          throw new Error("next() called multiple times");
+        }
+
+        reached = position;
+
+        if (position === middleware.length) {
+          // Middleware that answered and called next() all the same keeps its
+          // answer, as it would in front of any route. The request it turned
+          // away is not run.
+          if (!c.finalized) {
+            c.res = await respond(await readableRequest(c));
+          }
+
+          return;
+        }
+
+        const { handler, index } = middleware[position];
+
+        c.req.routeIndex = index;
+
+        const response = await handler(c, () => dispatch(position + 1));
+
+        if (response && !c.finalized) {
+          c.res = response;
+        }
+      };
+
+      try {
+        await dispatch(0);
+      } finally {
+        c.req.routeIndex = routeIndex;
+      }
+
+      if (!c.finalized) {
+        throw new Error(
+          "Context is not finalized. Did you forget to return a Response object or `await next()`?",
         );
       }
 
-      // The SDK reads the body again, under a cap of its own: 4 MiB unless
-      // told otherwise, which refused bodies a larger `maxBodySize` admits.
-      this.#handler ??= createMcpHandler(() => this.#buildServer(), {
-        maxRequestBodySize: this.#maxBodySize,
-      });
-      return this.#handler.fetch(capped);
-    }
-
-    return this.#honoApp.fetch(request);
-  }
-
-  /** The Hono app, for adding custom routes alongside the MCP endpoint. */
-  getApp(): Hono {
-    return this.#honoApp;
+      return c.res;
+    };
   }
 
   async #buildServer(): Promise<McpServer> {
@@ -386,6 +526,34 @@ export class EdgeViteMCP {
     this.#logger.debug(`[EdgeViteMCP] built server ${this.#name}`);
 
     return server;
+  }
+
+  /** The MCP endpoint: `request`'s body read under the cap, then the SDK's. */
+  async #handleMcpRequest(request: Request): Promise<Response> {
+    let capped: null | Request;
+
+    try {
+      capped = await readCappedRequest(request, this.#maxBodySize);
+    } catch (error) {
+      // A body that aborts mid-stream rejects here. Answer it, as the Node
+      // transport does, rather than let the rejection escape the handler.
+      this.#logger.debug(`[EdgeViteMCP] request body failed:`, error);
+
+      return invalidRequest("Request body could not be read");
+    }
+
+    if (!capped) {
+      return invalidRequest(
+        `Request body exceeds ${formatBytes(this.#maxBodySize)}`,
+      );
+    }
+
+    // The SDK reads the body again, under a cap of its own: 4 MiB unless told
+    // otherwise, which refused bodies a larger `maxBodySize` admits.
+    this.#handler ??= createMcpHandler(() => this.#buildServer(), {
+      maxRequestBodySize: this.#maxBodySize,
+    });
+    return this.#handler.fetch(capped);
   }
 
   /**

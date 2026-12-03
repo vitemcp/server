@@ -2039,17 +2039,19 @@ ViteMCP runs on edge runtimes such as Cloudflare Workers.
 
 > **Note:** Built-in authentication for EdgeViteMCP is planned for a future release. Both ViteMCP and EdgeViteMCP use Hono internally, so there's no technical barrier. `ViteMCP`'s `authenticate` already takes a web-standard `Request`, so the same hook shape works on both.
 >
-> In the meantime, use Hono middleware:
+> In the meantime, use Hono middleware. Middleware (a handler that takes `next`) runs in front of the MCP endpoint as well as your own routes, however it is registered, so this protects `/mcp`:
 >
 > ```ts
 > const app = server.getApp();
-> app.use("/api/*", async (c, next) => {
+> app.use("/mcp", async (c, next) => {
 >   if (c.req.header("authorization") !== "Bearer secret") {
 >     return c.json({ error: "Unauthorized" }, 401);
 >   }
 >   await next();
 > });
 > ```
+>
+> A handler that takes only the context is a route of its own and does not replace the MCP endpoint. The runtime's bindings reach middleware as `c.env`, so on Cloudflare Workers the secret can come from there.
 
 #### Cloudflare Workers
 
