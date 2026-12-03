@@ -274,6 +274,11 @@ schema's `required` lists it: OpenAPI applies that to the request only, and a
 response leaves the value out — a `password`, say. The request still requires
 it.
 
+A `oneOf` in a response is declared as `anyOf`, without its `discriminator`.
+The branches of a discriminated union usually overlap, each requiring only the
+discriminator, so a response meant for one meets several, which `oneOf` fails.
+A request keeps `oneOf`.
+
 A response schema pulling in more than 100 shared definitions is also left
 undeclared. Every tool's schema travels in one `tools/list`, and on a large
 document the response schemas reach most of the components table: unbounded,

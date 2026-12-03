@@ -704,3 +704,83 @@ describe("fromOpenAPI, a request body that composes its schema", () => {
     },
   );
 });
+
+/**
+ * A response that offers alternatives with `oneOf`, as a discriminated union
+ * does. Each branch requires only the discriminator, so an answer meant for
+ * one met both, failed `oneOf`, and a valid response came back as an error.
+ */
+describe("fromOpenAPI, a response that offers alternatives with oneOf", () => {
+  const pet = (flag: string) => ({
+    properties: { [flag]: { type: "boolean" }, petType: { type: "string" } },
+    required: ["petType"],
+    type: "object",
+  });
+
+  const callReturning = async (response: unknown, schema: unknown) => {
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async () => Response.json(response)) as unknown as typeof fetch,
+        outputSchema: true,
+        spec: {
+          components: { schemas: { Cat: pet("meows"), Dog: pet("barks") } },
+          info: { title: "Pets", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/pet": {
+              get: {
+                operationId: "getPet",
+                responses: {
+                  "200": {
+                    content: { "application/json": { schema } },
+                    description: "The pet",
+                  },
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    await client.listTools();
+    const result = await client.callTool({ arguments: {}, name: "getPet" });
+    await client.close();
+
+    return result;
+  };
+
+  const either = {
+    discriminator: { propertyName: "petType" },
+    oneOf: [
+      { $ref: "#/components/schemas/Cat" },
+      { $ref: "#/components/schemas/Dog" },
+    ],
+  };
+
+  it("returns an answer that meets more than one branch", async () => {
+    const dog = { barks: true, petType: "dog" };
+    const result = await callReturning(dog, either);
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual(dog);
+  });
+
+  it("returns one nested in a property, too", async () => {
+    const owner = { pet: { barks: true, petType: "dog" } };
+    const result = await callReturning(owner, {
+      properties: { pet: either },
+      type: "object",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual(owner);
+  });
+
+  it("still fails an answer that meets no branch", async () => {
+    const result = await callReturning({ barks: true }, either);
+
+    expect(result.isError).toBe(true);
+  });
+});

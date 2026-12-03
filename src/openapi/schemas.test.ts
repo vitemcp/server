@@ -1238,6 +1238,101 @@ describe("output schemas", () => {
     expect(binding.outputSchema).toBeUndefined();
   });
 
+  describe("a response that offers alternatives with oneOf", () => {
+    const pet = (flag: string): OpenApiSchema => ({
+      properties: { [flag]: { type: "boolean" }, petType: { type: "string" } },
+      required: ["petType"],
+      type: "object",
+    });
+
+    // Each branch requires only the discriminator, so a dog that barks is a
+    // cat as well, and `oneOf` failed the answer.
+    it("reads it as anyOf, without the discriminator that needs oneOf", () => {
+      const [{ binding }] = bind(
+        documentResponding(
+          {
+            "200": json({
+              discriminator: { propertyName: "petType" },
+              oneOf: [
+                { $ref: "#/components/schemas/Cat" },
+                { $ref: "#/components/schemas/Dog" },
+              ],
+            }),
+          },
+          { Cat: pet("meows"), Dog: pet("barks") },
+        ),
+        true,
+      );
+
+      expect(binding.outputSchema).toEqual({
+        $defs: { Cat: pet("meows"), Dog: pet("barks") },
+        anyOf: [{ $ref: "#/$defs/Cat" }, { $ref: "#/$defs/Dog" }],
+        type: "object",
+      });
+    });
+
+    it("reads one nested in a property, or in a definition, as anyOf too", () => {
+      const [{ binding }] = bind(
+        documentResponding(
+          {
+            "200": json({
+              properties: {
+                favourite: { $ref: "#/components/schemas/Pet" },
+                first: {
+                  oneOf: [
+                    { $ref: "#/components/schemas/Cat" },
+                    { $ref: "#/components/schemas/Dog" },
+                  ],
+                },
+              },
+              type: "object",
+            }),
+          },
+          {
+            Cat: pet("meows"),
+            Dog: pet("barks"),
+            Pet: {
+              oneOf: [
+                { $ref: "#/components/schemas/Cat" },
+                { $ref: "#/components/schemas/Dog" },
+              ],
+            },
+          },
+        ),
+        true,
+      );
+
+      const either = {
+        anyOf: [{ $ref: "#/$defs/Cat" }, { $ref: "#/$defs/Dog" }],
+      };
+
+      expect(binding.outputSchema?.properties).toEqual({
+        favourite: { $ref: "#/$defs/Pet" },
+        first: either,
+      });
+      expect(binding.outputSchema?.$defs).toMatchObject({ Pet: either });
+    });
+
+    it("keeps an anyOf beside it, requiring both", () => {
+      const [{ binding }] = bind(
+        documentResponding({
+          "200": json({
+            anyOf: [requiring("id"), requiring("uuid")],
+            oneOf: [requiring("cat"), requiring("dog")],
+            type: "object",
+          }),
+        }),
+        true,
+      );
+
+      expect(binding.outputSchema).toEqual({
+        allOf: [{ anyOf: [requiring("cat"), requiring("dog")] }],
+        anyOf: [requiring("id"), requiring("uuid")],
+        type: "object",
+      });
+    });
+  });
+
   it("leaves the input schema alone however many definitions it pulls in", () => {
     const [{ binding }] = bind(documentReferencing(101, true), true);
 

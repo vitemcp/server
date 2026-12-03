@@ -232,6 +232,12 @@ export const collectDefinitions = (
  * the unchanged one on a PUT. Builds new nodes rather than editing `schema`:
  * the same definitions describe the other direction, where the requirement
  * stands.
+ *
+ * A response also reads each `oneOf` as `anyOf`. The branches of a
+ * discriminated union usually overlap, each requiring only the discriminator,
+ * so an answer meant for one matched several and failed `oneOf`: a valid
+ * response came back as a tool error. A request keeps `oneOf`, which holds a
+ * call to what the API accepts before anything is sent.
  */
 export const schemaFor = (
   schema: unknown,
@@ -283,6 +289,25 @@ export const schemaFor = (
       result.required = kept;
     } else {
       delete result.required;
+    }
+  }
+
+  if (direction === "response" && Array.isArray(result.oneOf)) {
+    const branches = result.oneOf;
+
+    // `discriminator` goes with it: a validator that implements the keyword
+    // requires `oneOf` beside it.
+    delete result.discriminator;
+    delete result.oneOf;
+
+    if (result.anyOf === undefined) {
+      result.anyOf = branches;
+    } else {
+      // Both have to hold, so the alternatives join `allOf` instead.
+      result.allOf = [
+        ...(Array.isArray(result.allOf) ? result.allOf : []),
+        { anyOf: branches },
+      ];
     }
   }
 
