@@ -59,8 +59,13 @@ export class DiskStore implements TokenStorage {
     this.directory = options.directory;
     this.fileExtension = options.fileExtension || ".json";
 
-    // Ensure directory exists
-    void this.ensureDirectory();
+    // Created up front, but nothing can await a constructor: a directory that
+    // cannot be used — a file, or below one — rejected with no handler, which
+    // ends a Node process before the code that made the store could catch it.
+    // Reported instead. save() checks again and rejects with the error.
+    this.ensureDirectory().catch((error: unknown) => {
+      console.error("Failed to prepare storage directory:", error);
+    });
 
     // Start periodic cleanup
     const cleanupIntervalMs = options.cleanupIntervalMs || 60000;

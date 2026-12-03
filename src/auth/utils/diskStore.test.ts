@@ -119,6 +119,48 @@ describe("DiskStore", () => {
     store.destroy();
   });
 
+  describe("a directory that cannot be used", () => {
+    it.each([
+      { message: /not a directory/, path: TEST_DIR, where: "is a file" },
+      {
+        message: /ENOTDIR/,
+        path: join(TEST_DIR, "store"),
+        where: "is below a file",
+      },
+    ])(
+      "should reject save() rather than end the process when the path $where",
+      async ({ message, path }) => {
+        await writeFile(TEST_DIR, "");
+
+        const error = vi.spyOn(console, "error").mockImplementation(() => {});
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        process.on("unhandledRejection", onUnhandled);
+
+        try {
+          const store = new DiskStore({ directory: path });
+
+          // Long enough for the constructor's own check to settle.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+
+          await expect(store.save("key", "value")).rejects.toThrow(message);
+          expect(unhandled).toEqual([]);
+          expect(error).toHaveBeenCalledWith(
+            "Failed to prepare storage directory:",
+            expect.objectContaining({
+              message: expect.stringMatching(message),
+            }),
+          );
+
+          store.destroy();
+        } finally {
+          process.off("unhandledRejection", onUnhandled);
+          error.mockRestore();
+        }
+      },
+    );
+  });
+
   it("should save and retrieve values", async () => {
     const store = new DiskStore({ directory: TEST_DIR });
 
