@@ -283,7 +283,8 @@ they would for an operation that declares no response schema at all.
 ## The base URL
 
 Resolved from the operation's `servers`, then the path item's, then the
-document's. Server variables are substituted with their defaults.
+document's. Server variables are substituted with their defaults, as literal
+text: a default that itself contains `{name}` is not substituted again.
 
 A relative entry is resolved against wherever the document was loaded from —
 Swagger's own Petstore ships `servers: [{ url: "/api/v3" }]`, which a validator

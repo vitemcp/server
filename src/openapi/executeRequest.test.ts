@@ -1410,6 +1410,56 @@ describe("resolveBaseUrl", () => {
     ).toBe(url);
   });
 
+  it.each([
+    [
+      "before",
+      [
+        ["id", "0"],
+        ["path", "files/{id}"],
+      ],
+    ],
+    [
+      "after",
+      [
+        ["path", "files/{id}"],
+        ["id", "0"],
+      ],
+    ],
+  ])(
+    "keeps a placeholder in a default as written, with the variable it names declared %s it",
+    (_, declared) => {
+      // Replaced a variable at a time, the `{id}` that `path`'s default holds
+      // was filled in by `id` when `path` came first, and kept otherwise. Built
+      // from entries, since the order they are declared in is the point.
+      const variables = Object.fromEntries(
+        declared.map(([name, value]) => [name, { default: value }]),
+      );
+
+      expect(
+        resolveBaseUrl(
+          [{ url: "https://api.example.test/{path}/items/{id}", variables }],
+          undefined,
+          undefined,
+        ),
+      ).toBe("https://api.example.test/files/%7Bid%7D/items/0");
+    },
+  );
+
+  it("leaves a placeholder that no variable declares as it is", () => {
+    expect(
+      resolveBaseUrl(
+        [
+          {
+            url: "https://api.example.test/{toString}/{version}",
+            variables: { version: { default: "v1" } },
+          },
+        ],
+        undefined,
+        undefined,
+      ),
+    ).toBe("https://api.example.test/%7BtoString%7D/v1");
+  });
+
   it("resolves a relative server URL against where the document came from", () => {
     // Swagger's own Petstore ships `servers: [{ url: "/api/v3" }]`, which a
     // validator accepts and an HTTP client cannot use.

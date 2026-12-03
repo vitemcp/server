@@ -176,14 +176,20 @@ export const resolveBaseUrl = (
     );
   }
 
-  let url = server.url;
+  const variables = server.variables ?? {};
 
-  // Replaced by a function rather than a string, which `replaceAll` reads for
-  // patterns: a default of `$$` arrived as `$`, and `$&` put the placeholder
-  // back.
-  for (const [name, variable] of Object.entries(server.variables ?? {})) {
-    url = url.replaceAll(`{${name}}`, () => variable.default);
-  }
+  // Each placeholder in the URL as written is replaced once, and a default is
+  // literal text. Replaced a variable at a time, a default holding `{id}` had
+  // it filled in by `id`'s own default, or kept it, depending on which of the
+  // two the document declared first. Replaced by a function rather than a
+  // string, which `replace` reads for patterns: a default of `$$` arrived as
+  // `$`, and `$&` put the placeholder back. A placeholder no variable declares
+  // is left as it is.
+  const url = server.url.replace(
+    /\{([^{}]+)\}/g,
+    (placeholder, name: string) =>
+      Object.hasOwn(variables, name) ? variables[name].default : placeholder,
+  );
 
   try {
     return trimSlash(new URL(url).toString());
