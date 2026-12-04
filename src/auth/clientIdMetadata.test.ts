@@ -31,6 +31,65 @@ describe("Client ID Metadata Documents", () => {
       expect(isClientIdMetadataUrl("https://app.example.com/")).toBe(false);
       expect(isClientIdMetadataUrl("a1b2c3d4")).toBe(false);
     });
+
+    // Section 3 of the draft rules these out. The URL parser resolves, drops
+    // or strips each of them, so they are read off the string as sent.
+    it.each([
+      ["a userinfo", "https://user@app.example.com/client.json"],
+      ["a userinfo with a password", "https://u:p@app.example.com/client.json"],
+      ["an empty userinfo", "https://@app.example.com/client.json"],
+      [
+        "a userinfo naming a host",
+        "https://app.example.com@evil.example/c.json",
+      ],
+      ["a double-dot segment", "https://app.example.com/oauth/../client.json"],
+      ["a single-dot segment", "https://app.example.com/./client.json"],
+      [
+        "an encoded dot segment",
+        "https://app.example.com/a/%2E%2e/client.json",
+      ],
+      [
+        "a half-encoded dot segment",
+        "https://app.example.com/a/.%2e/client.json",
+      ],
+      [
+        "a dot segment after a backslash",
+        "https://app.example.com\\..\\c.json",
+      ],
+      ["a fragment", "https://app.example.com/client.json#x"],
+      ["an empty fragment", "https://app.example.com/client.json#"],
+      ["no slashes after the scheme", "https:app.example.com/client.json"],
+      ["one slash after the scheme", "https:/app.example.com/client.json"],
+      [
+        "three slashes after the scheme",
+        "https:///app.example.com/client.json",
+      ],
+      ["a tab", "https://app.example.com/cli\tent.json"],
+      ["a newline", "https://app.example.com/client.json\n"],
+      ["a leading space", " https://app.example.com/client.json"],
+    ])("rejects %s", (_, clientId) => {
+      expect(isClientIdMetadataUrl(clientId)).toBe(false);
+    });
+
+    it("accepts a port, a query, and dots or @ inside a path segment", () => {
+      for (const clientId of [
+        "https://app.example.com:8443/client.json",
+        "https://app.example.com/client.json?version=2",
+        "https://app.example.com/.well-known/client.json",
+        "https://app.example.com/client..json",
+        "https://app.example.com/users/@me/client.json",
+      ]) {
+        expect(isClientIdMetadataUrl(clientId), clientId).toBe(true);
+      }
+    });
+
+    it("refuses such a client_id before fetching anything", async () => {
+      const resolver = new ClientIdMetadataResolver();
+
+      await expect(
+        resolver.resolve("https://app.example.invalid/oauth/../client.json"),
+      ).rejects.toThrow(/no userinfo, dot segment or fragment/);
+    });
   });
 
   describe("SSRF defences", () => {

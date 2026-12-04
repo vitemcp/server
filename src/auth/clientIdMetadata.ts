@@ -204,16 +204,67 @@ export class ClientIdMetadataError extends Error {
   }
 }
 
-/** True when a client_id is a CIMD URL rather than an opaque identifier. */
+/**
+ * True when a client_id is a CIMD URL rather than an opaque identifier.
+ *
+ * Section 3 of the draft holds one to https, with a path other than `/`, and
+ * rules out a userinfo component, a `.` or `..` path segment, and a fragment.
+ * A query is let through, since the draft only discourages one.
+ *
+ * The rules are checked on the string as sent, not on what `new URL()` makes of
+ * it, since the parser hides most of these forms: it resolves dot segments
+ * (spelled `%2e`, or after a `\`, too), drops an empty userinfo, reports an
+ * empty fragment as `""`, strips tabs, newlines and surrounding spaces, and
+ * reads `https:host/path` as `https://host/path`.
+ *
+ * @see https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document#section-3
+ */
 export const isClientIdMetadataUrl = (clientId: string): boolean => {
+  let url: URL;
+
   try {
-    const url = new URL(clientId);
-    // Spec requires https and a path; a bare origin only widens the surface.
-    return url.protocol === "https:" && url.pathname.length > 1;
+    url = new URL(clientId);
   } catch {
     return false;
   }
+
+  // Spec requires https and a path; a bare origin only widens the surface.
+  if (url.protocol !== "https:" || url.pathname.length <= 1) {
+    return false;
+  }
+
+  if (
+    !/^https:\/\/[^/\\]/i.test(clientId) ||
+    clientId.includes("#") ||
+    hasSpaceOrControl(clientId)
+  ) {
+    return false;
+  }
+
+  // Split where the URL parser splits: the authority ends at the first `/`,
+  // `\` or `?`, and the path runs from there to the query.
+  const rest = clientId.slice("https://".length);
+  const authorityEnd = rest.search(/[/\\?]/);
+  const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd);
+  const path =
+    authorityEnd === -1 ? "" : rest.slice(authorityEnd).split("?")[0];
+
+  return (
+    !authority.includes("@") &&
+    !path.split(/[/\\]/).some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))
+  );
 };
+
+/**
+ * Whether `value` holds a space or an ASCII control character, neither of
+ * which a URL carries as is. The URL parser strips some of them.
+ */
+const hasSpaceOrControl = (value: string): boolean =>
+  Array.from(value).some((character) => {
+    const code = character.charCodeAt(0);
+
+    return code <= 0x20 || code === 0x7f;
+  });
 
 const hostAllowed = (host: string, allowed: string[] | undefined): boolean => {
   if (!allowed?.length) {
@@ -342,7 +393,7 @@ export class ClientIdMetadataResolver {
 
     if (!isClientIdMetadataUrl(clientId)) {
       throw new ClientIdMetadataError(
-        "client_id must be an https URL with a path component",
+        "client_id must be an https URL with a path, and no userinfo, dot segment or fragment",
       );
     }
 
