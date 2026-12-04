@@ -38,8 +38,9 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { setTimeout as delay } from "timers/promises";
 import { fetch } from "undici";
-import { toJsonSchema } from "xsschema";
+import { type JsonSchema, toJsonSchema } from "xsschema";
 import { z } from "zod";
+import { ignoreOverride, zodToJsonSchema } from "zod-to-json-schema";
 
 import type { OAuthProxy } from "./auth/OAuthProxy.js";
 import type {
@@ -2194,12 +2195,54 @@ const readCappedNodeBody = async (
 
 /**
  * JSON Schema for a Standard Schema that has none of its own, for advertising:
- * Valibot's own converter for Valibot, and xsschema for every other library.
+ * Valibot's own converter for Valibot, zod-to-json-schema for Zod 3, and
+ * xsschema for every other library.
  */
-const convertToJsonSchema: JsonSchemaConverter = async (schema, io) =>
-  schema["~standard"].vendor === "valibot"
-    ? valibotToJsonSchema(schema, io)
-    : toJsonSchema(schema);
+const convertToJsonSchema: JsonSchemaConverter = async (schema, io) => {
+  const { vendor } = schema["~standard"];
+
+  if (vendor === "valibot") {
+    return valibotToJsonSchema(schema, io);
+  }
+
+  // Zod 4 is marked by `_zod`. It carries a JSON Schema of its own, and comes
+  // here only from a release that predates that, which xsschema converts.
+  if (vendor === "zod" && !("_zod" in schema)) {
+    return zod3ToJsonSchema(schema, io);
+  }
+
+  return toJsonSchema(schema);
+};
+
+/**
+ * JSON Schema for a Zod 3 schema, for advertising: the side of it `io` names.
+ *
+ * xsschema converts one with zod-to-json-schema's defaults, which describe a
+ * pipe by both of its sides at once, as an `allOf` — a string piped to a number
+ * was advertised as both, which no value is — and a transform by what it
+ * accepts, on either side. Here a pipe is described by the side asked for, and
+ * a transform's output is left open, as Zod 4's is, since nothing says what it
+ * is. Zod 3 still does the validating.
+ */
+const zod3ToJsonSchema = (
+  schema: StandardSchemaV1,
+  io: "input" | "output",
+): JsonSchema =>
+  zodToJsonSchema(schema as Parameters<typeof zodToJsonSchema>[0], {
+    override: (def) => {
+      const { effect, typeName } = def as {
+        effect?: { type?: string };
+        typeName?: string;
+      };
+
+      return io === "output" &&
+        typeName === "ZodEffects" &&
+        effect?.type === "transform"
+        ? {}
+        : ignoreOverride;
+    },
+    pipeStrategy: io,
+  }) as JsonSchema;
 
 /** Rejects non-Standard-Schema at registration, not on first call. */
 const assertStandardSchema = (

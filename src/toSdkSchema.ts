@@ -149,6 +149,16 @@ export const valibotToJsonSchema: JsonSchemaConverter = async (schema, io) => {
 
   return converter.toJsonSchema(schema as never, {
     errorMode: "ignore",
+    // The converter describes no transformation, and on the output side kept
+    // the type from before one: a string piped through `v.transform(Number)`
+    // was advertised as the string it is handed, not the number it produces.
+    // From a transformation on, the output is left open, as Zod's and
+    // ArkType's own converters leave it.
+    overrideAction:
+      io === "output"
+        ? ({ valibotAction }) =>
+            valibotAction.kind === "transformation" ? {} : undefined
+        : undefined,
     typeMode: io,
   }) as JsonSchema;
 };

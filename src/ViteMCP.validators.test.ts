@@ -1,8 +1,11 @@
+import type { Client } from "@modelcontextprotocol/client";
+
 import { Ajv } from "ajv";
 import { type } from "arktype";
 import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { z as z3 } from "zod/v3";
 
 import { runWithTestServer, withoutEnvelope } from "./testHarness.js";
 import { ViteMCP } from "./ViteMCP.js";
@@ -534,6 +537,42 @@ describe("Valibot schemas converted to JSON Schema", () => {
     });
   });
 
+  // The converter describes no transformation. On the output side it kept the
+  // type from before one, which is not what the transformation produces.
+  it("leaves an output schema open from a transformation on", async () => {
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    server.addTool({
+      // Only the listing is under test.
+      execute: async () => undefined,
+      name: "measure",
+      outputSchema: v.object({
+        length: v.pipe(
+          v.string(),
+          v.transform((text) => text.length),
+        ),
+        // A schema after the transformation says what it produces.
+        size: v.pipe(
+          v.string(),
+          v.transform((text) => text.length),
+          v.number(),
+        ),
+      }),
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        const [tool] = (await client.listTools()).tools;
+
+        expect(tool.outputSchema?.properties).toEqual({
+          length: {},
+          size: { type: "number" },
+        });
+      },
+      server,
+    });
+  });
+
   it("leaves out a tool whose schema cannot be converted, and serves the rest", async () => {
     const error = vi.fn();
     const noop = () => {};
@@ -643,6 +682,81 @@ describe("Valibot schemas converted to JSON Schema", () => {
       vi.doUnmock("@valibot/to-json-schema");
       vi.resetModules();
     }
+  });
+});
+
+// Zod 3 carries no JSON Schema of its own. Converted with zod-to-json-schema's
+// defaults, a pipe was described by both of its sides at once, which no value
+// is when they differ, and a transform by what it accepts, on either side.
+describe("Zod 3 schemas converted to JSON Schema", () => {
+  const listTool = async (
+    tool: Pick<
+      Parameters<ViteMCP["addTool"]>[0],
+      "outputSchema" | "parameters"
+    >,
+  ) => {
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    // Only the listing is under test.
+    server.addTool({ execute: async () => undefined, name: "t", ...tool });
+
+    let listed: Awaited<ReturnType<Client["listTools"]>>["tools"][number];
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        [listed] = (await client.listTools()).tools;
+      },
+      server,
+    });
+
+    return listed!;
+  };
+
+  it("advertises each side of a pipe by the side the schema stands for", async () => {
+    const length = z3.object({
+      n: z3
+        .string()
+        .transform((text) => text.length)
+        .pipe(z3.number()),
+    });
+
+    const tool = await listTool({ outputSchema: length, parameters: length });
+
+    expect(tool.inputSchema.properties).toEqual({ n: { type: "string" } });
+    expect(tool.outputSchema?.properties).toEqual({ n: { type: "number" } });
+  });
+
+  it("advertises what an object pipeline produces", async () => {
+    const tool = await listTool({
+      outputSchema: z3
+        .object({ raw: z3.string() })
+        .transform(({ raw }) => ({ n: raw.length }))
+        .pipe(z3.object({ n: z3.number() })),
+    });
+
+    expect(tool.outputSchema?.properties).toEqual({ n: { type: "number" } });
+    expect(tool.outputSchema?.required).toEqual(["n"]);
+  });
+
+  it("leaves a transform's output open, and its input as it was", async () => {
+    const length = z3.object({
+      n: z3.string().transform((text) => text.length),
+    });
+
+    const tool = await listTool({ outputSchema: length, parameters: length });
+
+    expect(tool.inputSchema.properties).toEqual({ n: { type: "string" } });
+    expect(tool.outputSchema?.properties).toEqual({ n: {} });
+  });
+
+  it("still describes a refinement by what it refines", async () => {
+    const tool = await listTool({
+      outputSchema: z3.object({
+        n: z3.number().refine((value) => value > 0),
+      }),
+    });
+
+    expect(tool.outputSchema?.properties).toEqual({ n: { type: "number" } });
   });
 });
 
