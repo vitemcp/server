@@ -3,9 +3,10 @@
  * which of the shapes `execute` may return becomes content, which becomes
  * `structuredContent`, and how the two are told apart.
  *
- * Output validation itself belongs to the SDK — these assert what ViteMCP hands
- * it, including the cases where the wrong choice is only visible as a
- * downstream validation error.
+ * Parsing structured content with the output schema is covered in
+ * `ViteMCP.output-schema.test.ts`. The schemas here produce what they accept,
+ * so these assert the routing alone, including the cases where the wrong
+ * choice is only visible as a downstream validation error.
  */
 import { expect, test } from "vitest";
 import { z } from "zod";

@@ -380,6 +380,8 @@ server.addTool({
 
 When `outputSchema` is provided, ViteMCP validates `structuredContent` before sending the tool result. Invalid structured output is returned to the client as a tool error instead of silently violating the advertised schema.
 
+What is sent is what the schema parses the result to, with a default filled in, a transform applied, and any key the schema strips left out. That is the side of the schema `tools/list` advertises, and `execute` is typed to return the other side, what the schema accepts.
+
 ViteMCP tells a structured payload apart from MCP content blocks by shape, so a payload that looks like one of the other shapes needs saying outright. Return it under `structuredContent` and there is nothing left to infer — the JSON text fallback is still written for you:
 
 ```typescript
@@ -1662,7 +1664,8 @@ server.addTool({
 
 A second argument, `new UserError(message, extras)`, is sent as the error's
 `structuredContent` — for a tool with an `outputSchema`, only when it matches
-the schema, since clients may check it against the schema even on an error.
+the schema, and as the schema parses it, since clients may check it against the
+schema even on an error.
 
 ### Progress
 

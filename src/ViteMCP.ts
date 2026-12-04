@@ -598,9 +598,11 @@ export type Tool<
     | InputRequiredResult
     | ResourceContent
     | ResourceLink
-    | StandardSchemaV1.InferOutput<OutputParams>
+    // What the output schema accepts, not what it produces: the payload is
+    // parsed with it, and what that produces is what the client receives.
+    | StandardSchemaV1.InferInput<OutputParams>
     | string
-    | StructuredResult<StandardSchemaV1.InferOutput<OutputParams>>
+    | StructuredResult<StandardSchemaV1.InferInput<OutputParams>>
     | TextContent
     | void
   >;
@@ -1195,6 +1197,12 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     const prompts = visible(this.#prompts);
 
     for (const { schemas, tool } of tools) {
+      const outputSchema = schemas.outputSchema as StandardSchemaV1 | undefined;
+      const parse =
+        outputSchema &&
+        ((payload: unknown) =>
+          parseStructuredContent(outputSchema, payload, tool.name));
+
       const call = async (args: unknown, ctx: unknown) => {
         // Paired so the deadline reaches `execute` through `context.signal`
         // as well as rejecting the caller — a timeout the tool cannot see
@@ -1212,18 +1220,18 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
           const result = await (timeout
             ? withTimeout(tool.execute(args, context), timeout, tool.name)
             : tool.execute(args, context));
-          return normalizeToolResult(result, tool.outputSchema !== undefined);
+          return await normalizeToolResult(result, parse);
         } catch (error) {
           if (error instanceof UserError) {
             // The SDK checks a success's structured content against the
             // output schema, not an error's, but a client may check both — the
             // v1 SDK's does. Extras that did not match had that client throw
-            // the message away, as a -32602, so they are sent only if they do.
+            // the message away, as a -32602, so they are sent only if they do,
+            // and as the schema parses them, as a success's content is.
             const structuredContent =
-              error.extras &&
-              (await matchesOutputSchema(schemas.outputSchema, error.extras))
-                ? error.extras
-                : undefined;
+              error.extras && parse
+                ? await parse(error.extras).catch(() => undefined)
+                : error.extras;
 
             return {
               content: [{ text: error.message, type: "text" }],
@@ -1244,7 +1252,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
           annotations: tool.annotations,
           description: tool.description,
           inputSchema: schemas.inputSchema as never,
-          outputSchema: schemas.outputSchema as never,
+          outputSchema: (outputSchema && alreadyParsed(outputSchema)) as never,
         },
         // The SDK passes arguments only to a tool that declares an input
         // schema; one that does not is called with the request context alone.
@@ -2267,27 +2275,56 @@ const assertStandardSchema = (
 };
 
 /**
- * Whether `value` passes a tool's output schema, as the SDK registered it. No
- * schema passes anything, and one that throws passes nothing.
+ * A tool's structured content as its output schema parses it, which is what
+ * `tools/list` describes: a schema is advertised by what it produces. Sent as
+ * `execute` returned it, a value the schema transforms, pipes or fills a
+ * default into reached the client in the shape it had before, and a client
+ * that checks it against the advertised schema refused the result.
+ *
+ * Throws when the content does not pass, worded as the SDK words its own check
+ * of a result, which this one replaces (see `alreadyParsed`).
  */
-const matchesOutputSchema = async (
-  schema: unknown,
+const parseStructuredContent = async (
+  schema: StandardSchemaV1,
   value: unknown,
-): Promise<boolean> => {
-  if (!schema) {
-    return true;
-  }
+  toolName: string,
+): Promise<unknown> => {
+  const result = await schema["~standard"].validate(value);
 
-  try {
-    const result = await (schema as StandardSchemaV1)["~standard"].validate(
-      value,
+  if (result.issues) {
+    throw new Error(
+      `Output validation error: Invalid structured content for tool ${toolName}: ${result.issues
+        .map(formatIssue)
+        .join(", ")}`,
     );
-
-    return !result.issues;
-  } catch {
-    return false;
   }
+
+  return result.value;
 };
+
+/** A schema issue as the SDK reports one: the path to it, then the message. */
+const formatIssue = (issue: StandardSchemaV1.Issue): string =>
+  issue.path?.length
+    ? `${issue.path
+        .map((segment) =>
+          String(typeof segment === "object" ? segment.key : segment),
+        )
+        .join(".")}: ${issue.message}`
+    : issue.message;
+
+/**
+ * An output schema as the SDK registers it: advertised as it is, and passing
+ * whatever it is handed. ViteMCP has parsed the result with it already (see
+ * `parseStructuredContent`), and the SDK's own check would parse the parsed
+ * value a second time, against the side of the schema `execute` returns — a
+ * string piped to a number then refused the number it had become.
+ */
+const alreadyParsed = (schema: StandardSchemaV1): StandardSchemaV1 => ({
+  "~standard": {
+    ...schema["~standard"],
+    validate: (value: unknown) => ({ value }),
+  },
+});
 
 const promptArgsSchema = <T extends ViteMCPAuth>(prompt: Prompt<T>) => {
   const args = prompt.arguments;
@@ -2391,15 +2428,20 @@ const isStructuredResult = (
  *
  * Most of these shapes are told apart by inspecting the returned value, which
  * is a guess: a structured payload is an arbitrary object and can carry the
- * same keys the shorthands are recognized by. `hasOutputSchema` narrows that
- * guess — a tool that declared an output schema returns its structured payload
- * directly — and `structuredContent` settles what remains, since the one
- * genuinely ambiguous shape cannot be resolved by inspection at all.
+ * same keys the shorthands are recognized by. An output schema narrows that
+ * guess — a tool that declared one returns its structured payload directly —
+ * and `structuredContent` settles what remains, since the one genuinely
+ * ambiguous shape cannot be resolved by inspection at all.
+ *
+ * `parse` is the tool's output schema, when it declared one (see
+ * `parseStructuredContent`). A success's structured content goes out as the
+ * schema parses it, and the text fallback is written for what it parsed to.
+ * An error's goes out as it was, since only a success's is checked.
  */
-const normalizeToolResult = (
+const normalizeToolResult = async (
   result: unknown,
-  hasOutputSchema: boolean,
-): unknown => {
+  parse?: (payload: unknown) => Promise<unknown>,
+): Promise<unknown> => {
   if (result === undefined || result === null) {
     return { content: [] };
   }
@@ -2411,14 +2453,21 @@ const normalizeToolResult = (
   if (typeof result === "object") {
     const value = result as Record<string, unknown>;
 
-    // Already an input_required (MRTR) or a full content result — pass through.
+    // Already an input_required (MRTR) or a full content result — pass through,
+    // with a full result's structured content parsed. Its content blocks are
+    // the tool's own, and stay as written.
     //
     // A structured payload with its own array-valued `content` field is
     // indistinguishable from content blocks here, and loses: inspecting the
     // elements would only move the guess, and an empty array carries nothing to
     // inspect. Such a tool returns `{ structuredContent }` instead.
     if (value.resultType === "input_required" || Array.isArray(value.content)) {
-      return value;
+      return parse &&
+        value.resultType !== "input_required" &&
+        !value.isError &&
+        value.structuredContent !== undefined
+        ? { ...value, structuredContent: await parse(value.structuredContent) }
+        : value;
     }
 
     // Stated outright, so no guessing: the payload is whatever `execute`
@@ -2430,17 +2479,22 @@ const normalizeToolResult = (
     // it would both drop those keys and put them on the wire, where a field
     // `execute` meant for itself does not belong.
     if (isStructuredResult(value)) {
+      const structuredContent =
+        parse && !value.isError
+          ? await parse(value.structuredContent)
+          : value.structuredContent;
+
       return {
         content: [
           {
             // `undefined` is excluded already; this covers what else JSON
             // declines to represent, so a broken payload stays a tool error
             // rather than an unserializable content block.
-            text: JSON.stringify(value.structuredContent) ?? "null",
+            text: JSON.stringify(structuredContent) ?? "null",
             type: "text",
           },
         ],
-        structuredContent: value.structuredContent,
+        structuredContent,
         ...(value.isError === undefined ? {} : { isError: value.isError }),
         ...(value._meta === undefined ? {} : { _meta: value._meta }),
       };
@@ -2452,7 +2506,7 @@ const normalizeToolResult = (
     // schema promised. Such a tool cannot be after the shorthand anyway — a
     // declared schema makes `structuredContent` mandatory.
     if (
-      !hasOutputSchema &&
+      !parse &&
       (value.type === "text" ||
         value.type === "image" ||
         value.type === "audio" ||
@@ -2464,9 +2518,11 @@ const normalizeToolResult = (
 
     // Also carry serialized JSON as text, for clients that ignore
     // `structuredContent`.
+    const structuredContent = parse ? await parse(value) : value;
+
     return {
-      content: [{ text: JSON.stringify(value), type: "text" }],
-      structuredContent: value,
+      content: [{ text: JSON.stringify(structuredContent), type: "text" }],
+      structuredContent,
     };
   }
 
