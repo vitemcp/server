@@ -386,7 +386,7 @@ interface OAuthProxyConfig {
   accessTokenTtl?: number; // seconds, when the upstream omits expires_in
   enableTokenSwap?: boolean; // default: true
   jwtSigningKey?: string; // auto-generated if absent
-  refreshTokenTtl?: number; // seconds, default: 2592000
+  refreshTokenTtl?: number; // seconds, when the upstream does not say; default: 2592000
 
   // Storage
   encryptionKey?: false | string; // auto-generated if absent
@@ -474,6 +474,11 @@ response carries no `expires_in`, as GitHub OAuth Apps' does not. A positive
 upstream one it stands for. Without either, the token lasts an hour when the
 upstream issued a refresh token, and a year when it did not, since a client
 with nothing to refresh would otherwise have to sign in again every hour.
+
+`refreshTokenTtl` is the same fallback for refresh tokens. How long the
+upstream's lasts takes precedence — Keycloak sends it as `refresh_expires_in`,
+GitHub as `refresh_token_expires_in` — so the proxy refreshes for as long as the
+upstream does. Without either, a refresh token lasts 30 days.
 
 ### Consent
 

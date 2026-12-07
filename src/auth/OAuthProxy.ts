@@ -2016,26 +2016,37 @@ export class OAuthProxy {
     ).toLowerCase();
 
     // Define Zod schema for token response validation
-    const tokenResponseSchema = z.object({
-      access_token: z.string().min(1, "access_token cannot be empty"),
-      expires_in: z.coerce.number().int().positive().optional(),
-      id_token: z.string().optional(),
-      refresh_expires_in: z.coerce.number().int().positive().optional(),
-      refresh_token: z.string().optional(),
-      // GitHub lists the scopes it granted with commas, `read:user,user:email`,
-      // which read as one scope that no check matched. RFC 6749 §3.3 separates
-      // scopes with spaces and allows a comma inside one, so only GitHub's are
-      // split.
-      scope: z
-        .string()
-        .transform((scope) =>
-          this.config.upstreamTokenEndpoint === GITHUB_TOKEN_ENDPOINT
-            ? scope.split(/[ ,]+/).filter(Boolean).join(" ")
-            : scope,
-        )
-        .optional(),
-      token_type: z.string().optional(),
-    });
+    const tokenResponseSchema = z
+      .object({
+        access_token: z.string().min(1, "access_token cannot be empty"),
+        expires_in: z.coerce.number().int().positive().optional(),
+        id_token: z.string().optional(),
+        refresh_expires_in: z.coerce.number().int().positive().optional(),
+        refresh_token: z.string().optional(),
+        // How long the refresh token lasts, which RFC 6749 gives no name:
+        // Keycloak sends `refresh_expires_in`, GitHub this. Read under the one
+        // name only, a GitHub refresh token, good for six months, was kept for
+        // the 30-day default, after which the proxy refused to refresh it.
+        refresh_token_expires_in: z.coerce.number().int().positive().optional(),
+        // GitHub lists the scopes it granted with commas, `read:user,user:email`,
+        // which read as one scope that no check matched. RFC 6749 §3.3 separates
+        // scopes with spaces and allows a comma inside one, so only GitHub's are
+        // split.
+        scope: z
+          .string()
+          .transform((scope) =>
+            this.config.upstreamTokenEndpoint === GITHUB_TOKEN_ENDPOINT
+              ? scope.split(/[ ,]+/).filter(Boolean).join(" ")
+              : scope,
+          )
+          .optional(),
+        token_type: z.string().optional(),
+      })
+      .transform(({ refresh_token_expires_in, ...tokens }) => ({
+        ...tokens,
+        refresh_expires_in:
+          tokens.refresh_expires_in ?? refresh_token_expires_in,
+      }));
 
     // Check if response is URL-encoded (e.g., GitHub Apps)
     if (contentType.includes("application/x-www-form-urlencoded")) {
@@ -2057,6 +2068,9 @@ export class OAuthProxy {
           ? parseInt(params.get("refresh_expires_in")!)
           : undefined,
         refresh_token: params.get("refresh_token") || undefined,
+        refresh_token_expires_in: params.get("refresh_token_expires_in")
+          ? parseInt(params.get("refresh_token_expires_in")!)
+          : undefined,
         scope: params.get("scope") || undefined,
         token_type: params.get("token_type") || undefined,
       };

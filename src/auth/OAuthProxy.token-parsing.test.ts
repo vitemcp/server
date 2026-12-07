@@ -190,6 +190,62 @@ describe("OAuthProxy - Token Response Parsing", () => {
       proxy.destroy();
     });
 
+    // GitHub's name for what Keycloak sends as `refresh_expires_in`, the one
+    // the rest of the proxy reads.
+    it.each([
+      {
+        body: JSON.stringify({
+          access_token: "ghu_x",
+          refresh_token: "ghr_x",
+          refresh_token_expires_in: 15724800,
+          token_type: "bearer",
+        }),
+        contentType: "application/json",
+      },
+      {
+        body: new URLSearchParams({
+          access_token: "ghu_x",
+          refresh_token: "ghr_x",
+          refresh_token_expires_in: "15724800",
+          token_type: "bearer",
+        }).toString(),
+        contentType: "application/x-www-form-urlencoded",
+      },
+    ])(
+      "should read how long the refresh token lasts from a GitHub $contentType token response",
+      async ({ body, contentType }) => {
+        const proxy = new OAuthProxy(baseConfig);
+
+        const tokens = await (proxy as any).parseTokenResponse(
+          new Response(body, { headers: { "Content-Type": contentType } }),
+        );
+
+        expect(tokens.refresh_expires_in).toBe(15724800);
+        expect(tokens).not.toHaveProperty("refresh_token_expires_in");
+
+        proxy.destroy();
+      },
+    );
+
+    it("should prefer refresh_expires_in when a token response sends both names", async () => {
+      const proxy = new OAuthProxy(baseConfig);
+
+      const tokens = await (proxy as any).parseTokenResponse(
+        new Response(
+          JSON.stringify({
+            access_token: "x",
+            refresh_expires_in: 1800,
+            refresh_token_expires_in: 15724800,
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+      expect(tokens.refresh_expires_in).toBe(1800);
+
+      proxy.destroy();
+    });
+
     it("should handle URL-encoded response without optional fields", async () => {
       const proxy = new OAuthProxy(baseConfig);
 

@@ -318,7 +318,10 @@ export interface OAuthProxyConfig {
   jwtSigningKey?: string;
   /** OAuth callback path (default: /oauth/callback) */
   redirectPath?: string;
-  /** Refresh token TTL in seconds (default: 2592000) */
+  /**
+   * Refresh token TTL in seconds, when the upstream does not say how long its
+   * refresh token lasts (default: 2592000)
+   */
   refreshTokenTtl?: number;
   /** Scopes to request from upstream provider */
   scopes?: string[];
