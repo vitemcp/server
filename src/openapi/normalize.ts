@@ -231,7 +231,8 @@ export const collectDefinitions = (
  * The property itself stays, so a model may still send a value it has, such as
  * the unchanged one on a PUT. Builds new nodes rather than editing `schema`:
  * the same definitions describe the other direction, where the requirement
- * stands.
+ * stands. A property may be flagged on the definition it references instead
+ * (see `isMarked`), so `definitions` are the ones `schema`'s `$ref`s name.
  *
  * A response also reads each `oneOf` as `anyOf`. The branches of a
  * discriminated union usually overlap, each requiring only the discriminator,
@@ -242,9 +243,10 @@ export const collectDefinitions = (
 export const schemaFor = (
   schema: unknown,
   direction: "request" | "response",
+  definitions: Record<string, OpenApiSchema>,
 ): unknown => {
   if (Array.isArray(schema)) {
-    return schema.map((entry) => schemaFor(entry, direction));
+    return schema.map((entry) => schemaFor(entry, direction, definitions));
   }
 
   if (!schema || typeof schema !== "object") {
@@ -263,11 +265,11 @@ export const schemaFor = (
     ) {
       result[key] = Object.fromEntries(
         Object.entries(entry as Record<string, unknown>).map(
-          ([name, member]) => [name, schemaFor(member, direction)],
+          ([name, member]) => [name, schemaFor(member, direction, definitions)],
         ),
       );
     } else {
-      result[key] = schemaFor(entry, direction);
+      result[key] = schemaFor(entry, direction, definitions);
     }
   }
 
@@ -280,9 +282,11 @@ export const schemaFor = (
       (name) =>
         typeof name !== "string" ||
         !Object.hasOwn(properties, name) ||
-        (properties as Record<string, OpenApiSchema>)[name]?.[
-          otherDirectionOnly
-        ] !== true,
+        !isMarked(
+          (properties as Record<string, unknown>)[name],
+          otherDirectionOnly,
+          definitions,
+        ),
     );
 
     if (kept.length > 0) {
@@ -312,6 +316,51 @@ export const schemaFor = (
   }
 
   return result;
+};
+
+/**
+ * Whether `schema` flags what it describes `readOnly` or `writeOnly`: with the
+ * keyword of its own, or in a schema that always applies with it, which is the
+ * definition its `$ref` names and each `allOf` branch. A document that shares
+ * a field such as `createdAt` flags it once, on the definition every property
+ * holding one references. Read off the property alone, the flag went unseen,
+ * and the property stayed required in the direction it is never sent in.
+ *
+ * `seen` keeps a definition that references itself from being followed for
+ * ever.
+ */
+export const isMarked = (
+  schema: unknown,
+  flag: "readOnly" | "writeOnly",
+  definitions: Record<string, OpenApiSchema>,
+  seen = new Set<string>(),
+): boolean => {
+  if (!schema || typeof schema !== "object") {
+    return false;
+  }
+
+  const { $ref, allOf, [flag]: value } = schema as OpenApiSchema;
+
+  if (value === true) {
+    return true;
+  }
+
+  if (typeof $ref === "string" && $ref.startsWith("#/$defs/")) {
+    const name = $ref.slice("#/$defs/".length);
+
+    if (!seen.has(name)) {
+      seen.add(name);
+
+      if (isMarked(definitions[name], flag, definitions, seen)) {
+        return true;
+      }
+    }
+  }
+
+  return (
+    Array.isArray(allOf) &&
+    allOf.some((branch) => isMarked(branch, flag, definitions, seen))
+  );
 };
 
 /**

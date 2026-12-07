@@ -233,8 +233,10 @@ normalized on the way, since none of them compiles as JSON Schema.
 
 A `readOnly` property is not required in a tool's input, even where the
 schema's `required` lists it: OpenAPI applies that to the response only, and
-the server assigns the value — an `id`, a `created_at`. The property is still
-offered, and an output schema still requires it.
+the server assigns the value — an `id`, a `created_at`. The flag counts on a
+definition the property references, directly or from an `allOf`, as well as on
+the property itself. The property is still offered, and an output schema still
+requires it.
 
 ## Responses
 
@@ -271,8 +273,8 @@ structured content could not carry that response.
 
 A `writeOnly` property is not required in an output schema, even where the
 schema's `required` lists it: OpenAPI applies that to the request only, and a
-response leaves the value out — a `password`, say. The request still requires
-it.
+response leaves the value out — a `password`, say. As with `readOnly`, the flag
+counts on a definition the property references. The request still requires it.
 
 A `oneOf` in a response is declared as `anyOf`, without its `discriminator`.
 The branches of a discriminated union usually overlap, each requiring only the

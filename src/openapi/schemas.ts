@@ -2,7 +2,7 @@ import type { JsonSchemaObject } from "../jsonSchemaAdapter.js";
 import type { SchemaNormalizer } from "./normalize.js";
 import type { HttpRoute, OpenApiParameter, OpenApiSchema } from "./types.js";
 
-import { collectDefinitions, schemaFor } from "./normalize.js";
+import { collectDefinitions, isMarked, schemaFor } from "./normalize.js";
 
 /** Everything derived from one operation that building a request needs. */
 export type ToolBinding = {
@@ -122,7 +122,11 @@ export const buildToolBinding = (
   for (const [name, property] of body.properties) {
     const key = name === "__proto__" ? claimKey(`${name}__body`) : name;
 
-    properties[key] = schemaFor(property.schema, "request") as OpenApiSchema;
+    properties[key] = schemaFor(
+      property.schema,
+      "request",
+      normalizer.definitions,
+    ) as OpenApiSchema;
     parameters[key] = { kind: "body", name };
     bodyKeys.push(key);
 
@@ -231,7 +235,9 @@ const describeBody = (
     for (const [name, property] of Object.entries(object.properties)) {
       properties.set(name, {
         // The server's to fill in; see `schemaFor`.
-        required: object.required.has(name) && property.readOnly !== true,
+        required:
+          object.required.has(name) &&
+          !isMarked(property, "readOnly", normalizer.definitions),
         schema: property,
       });
     }
@@ -325,7 +331,7 @@ const buildOutputSchema = (
   }
 
   return {
-    ...(schemaFor(schema, "response") as OpenApiSchema),
+    ...(schemaFor(schema, "response", normalizer.definitions) as OpenApiSchema),
     type: "object",
     ...(definitions ? { $defs: definitionsFor(definitions, "response") } : {}),
   } as JsonSchemaObject;
@@ -339,7 +345,7 @@ const definitionsFor = (
   Object.fromEntries(
     Object.entries(definitions).map(([name, definition]) => [
       name,
-      schemaFor(definition, direction) as OpenApiSchema,
+      schemaFor(definition, direction, definitions) as OpenApiSchema,
     ]),
   );
 

@@ -172,6 +172,47 @@ describe("building the request", () => {
     },
   );
 
+  it("sends a body without a required property whose definition is read-only", async () => {
+    const { calls, client } = await withRecordedCalls({
+      components: {
+        schemas: { CreatedAt: { readOnly: true, type: "string" } },
+      },
+      info: { title: "Pets", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        "/pets": {
+          post: {
+            operationId: "createPet",
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    properties: {
+                      createdAt: { $ref: "#/components/schemas/CreatedAt" },
+                      name: { type: "string" },
+                    },
+                    required: ["createdAt", "name"],
+                    type: "object",
+                  },
+                },
+              },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    const created = await client.callTool({
+      arguments: { name: "Rex" },
+      name: "createPet",
+    });
+
+    expect(created.isError).toBeFalsy();
+    expect(calls.map((call) => call.body)).toEqual(['{"name":"Rex"}']);
+  });
+
   it("routes each argument to the location its parameter names", async () => {
     const { calls, client } = await withRecordedCalls(petstore);
 

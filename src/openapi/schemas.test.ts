@@ -970,6 +970,108 @@ describe("write-only properties", () => {
   });
 });
 
+// A document that shares a field flags it once, on its definition, rather than
+// on every property that holds one.
+describe("properties flagged on the definition they reference", () => {
+  const schemas = {
+    CreatedAt: { format: "date-time", readOnly: true, type: "string" },
+    Loop: { allOf: [{ $ref: "#/components/schemas/Loop" }] },
+    Password: { type: "string", writeOnly: true },
+    Stamp: { $ref: "#/components/schemas/CreatedAt" },
+    Widget: {
+      properties: {
+        createdAt: { $ref: "#/components/schemas/CreatedAt" },
+        name: { type: "string" },
+        password: { $ref: "#/components/schemas/Password" },
+      },
+      required: ["createdAt", "name", "password"],
+      type: "object",
+    },
+  };
+
+  /** One operation taking `body`, and one returning a `Widget`. */
+  const bindWidgets = (body: Record<string, unknown>) => {
+    const bindings = bind(
+      {
+        components: { schemas },
+        openapi: "3.0.3",
+        paths: {
+          "/widgets": {
+            get: {
+              responses: {
+                "200": {
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Widget" },
+                    },
+                  },
+                },
+              },
+            },
+            post: { requestBody: jsonBody(body) },
+          },
+        },
+      },
+      true,
+    );
+
+    return (method: string) =>
+      bindings.find(({ route }) => route.method === method)!.binding;
+  };
+
+  it("are not required by a flattened body", () => {
+    const { inputSchema } = bindWidgets({
+      $ref: "#/components/schemas/Widget",
+    })("post");
+
+    expect(inputSchema.required).toEqual(["name", "password"]);
+    expect(inputSchema.properties).toHaveProperty("createdAt");
+  });
+
+  it.each([
+    [
+      "from an allOf",
+      {
+        allOf: [{ $ref: "#/components/schemas/CreatedAt" }],
+        description: "When it was made",
+      },
+    ],
+    ["through another definition", { $ref: "#/components/schemas/Stamp" }],
+  ])("are not required when referenced %s", (_, createdAt) => {
+    const { inputSchema } = bindWidgets({
+      properties: { createdAt, name: { type: "string" } },
+      required: ["createdAt", "name"],
+      type: "object",
+    })("post");
+
+    expect(inputSchema.required).toEqual(["name"]);
+  });
+
+  it("are not required inside the definitions a request or response references", () => {
+    const of = bindWidgets({
+      items: { $ref: "#/components/schemas/Widget" },
+      type: "array",
+    });
+
+    expect(of("post").inputSchema.$defs).toMatchObject({
+      Widget: { required: ["name", "password"] },
+    });
+    expect(of("get").outputSchema?.$defs).toMatchObject({
+      Widget: { required: ["createdAt", "name"] },
+    });
+  });
+
+  it("are looked for once in a definition that references itself", () => {
+    const { inputSchema } = bindWidgets({
+      properties: { loop: { $ref: "#/components/schemas/Loop" } },
+      required: ["loop"],
+      type: "object",
+    })("post");
+
+    expect(inputSchema.required).toEqual(["loop"]);
+  });
+});
+
 describe("output schemas", () => {
   const documentReturning = (
     schema: Record<string, unknown>,
