@@ -137,7 +137,9 @@ supplying its own `authorization` argument cannot displace the real one.
 **Name.** `operationId`, if there is one, with any generated
 `__path__method` suffix removed; otherwise the `summary`, otherwise
 `method_path`. Slugified, capped at 64 characters, and suffixed `_2`, `_3`, …
-on collision. `toolNames` overrides it, keyed by `operationId` or as a function:
+on collision, with another operation's name or with a tool the `server` already
+has, which keeps its name rather than being replaced. `toolNames` overrides it,
+keyed by `operationId` or as a function:
 
 ```typescript
 await fromOpenAPI({

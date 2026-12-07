@@ -17,7 +17,8 @@ const route = (overrides: Partial<HttpRoute> = {}): HttpRoute => ({
 const namesOf = (
   routes: HttpRoute[],
   override?: Parameters<typeof generateToolNames>[1],
-): string[] => [...generateToolNames(routes, override).values()];
+  isTaken?: Parameters<typeof generateToolNames>[2],
+): string[] => [...generateToolNames(routes, override, isTaken).values()];
 
 describe("tool naming", () => {
   it("prefers the operationId", () => {
@@ -60,6 +61,24 @@ describe("tool naming", () => {
         route({ operationId: "listPets" }),
       ]),
     ).toEqual(["listPets", "listPets_2", "listPets_3"]);
+  });
+
+  it("suffixes a name taken elsewhere, overridden or not", () => {
+    // The tools of a server the operations are registered onto, which a tool
+    // of the same name would replace.
+    const taken = new Set(["listPets", "listPets_2", "ping"]);
+
+    expect(
+      namesOf(
+        [
+          route({ operationId: "listPets" }),
+          route({ operationId: "status" }),
+          route({ operationId: "addPet" }),
+        ],
+        { status: "ping" },
+        (name) => taken.has(name),
+      ),
+    ).toEqual(["listPets_3", "ping_2", "addPet"]);
   });
 
   it("shortens a long name without leaving it ending in a separator", () => {

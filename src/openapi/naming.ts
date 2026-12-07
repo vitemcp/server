@@ -19,10 +19,15 @@ const MAX_BASE_LENGTH = MAX_NAME_LENGTH - 5;
  * document whose own `operationId`s already look suffixed — both `listPets`
  * and `listPets_2` — would otherwise produce two tools with the same name, and
  * only one of them would be reachable.
+ *
+ * A name `isTaken` reports — a tool the server already has — is suffixed the
+ * same way. `addTool` replaces a tool of the same name, so an operation named
+ * like one took its place: the server's own `ping` went on to call the API.
  */
 export const generateToolNames = (
   routes: HttpRoute[],
   override: FromOpenAPIToolNames,
+  isTaken: (name: string) => boolean = () => false,
 ): Map<HttpRoute, string> => {
   const names = new Map<HttpRoute, string>();
   const taken = new Set<string>();
@@ -31,7 +36,7 @@ export const generateToolNames = (
     const base = slugify(baseNameFor(route, override));
     let name = base;
 
-    for (let suffix = 2; taken.has(name); suffix++) {
+    for (let suffix = 2; taken.has(name) || isTaken(name); suffix++) {
       name = `${base}_${suffix}`;
     }
 

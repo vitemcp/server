@@ -101,6 +101,19 @@ test("adds tools with Zod v4 schema", async () => {
   });
 });
 
+test("reports whether a tool is registered", () => {
+  const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+  server.addTool({ execute: async () => "pong", name: "ping" });
+
+  expect(server.hasTool("ping")).toBe(true);
+  expect(server.hasTool("pong")).toBe(false);
+
+  server.removeTool("ping");
+
+  expect(server.hasTool("ping")).toBe(false);
+});
+
 test("advertises implementation metadata on initialize", async () => {
   const icons = [
     {

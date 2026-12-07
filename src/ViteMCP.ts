@@ -940,6 +940,15 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
   }
 
   /**
+   * Whether a tool of this name is registered. `addTool` replaces one that is,
+   * so this is how code adding tools of its own — `fromOpenAPI`, say — leaves
+   * the ones already there alone.
+   */
+  public hasTool(name: string): boolean {
+    return this.#tools.some((tool) => tool.name === name);
+  }
+
+  /**
    * Publishes `notifications/resources/updated` for a URI to any subscription
    * that opted in to it and whose caller may read it. HTTP only: a stdio
    * client is never reached.

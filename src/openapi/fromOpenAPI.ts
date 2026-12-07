@@ -48,7 +48,11 @@ export const fromOpenAPI = async <T extends ViteMCPAuth = ViteMCPAuth>(
 ): Promise<ViteMCP<T>> => {
   const { document, origin } = await loadSpec(options.spec);
   const selected = selectRoutes(extractRoutes(document), options);
-  const names = generateToolNames(selected, options.toolNames);
+  const names = generateToolNames(
+    selected,
+    options.toolNames,
+    (name) => options.server?.hasTool(name) ?? false,
+  );
   const normalizer = createSchemaNormalizer(document);
 
   const server =

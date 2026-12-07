@@ -421,6 +421,39 @@ describe("fromOpenAPI, end to end against a real API", () => {
     await client.close();
   });
 
+  it("leaves a tool the server already has in place, and suffixes the operation named like it", async () => {
+    const { ViteMCP: ViteMCPClass } = await import("../ViteMCP.js");
+    const existing = new ViteMCPClass({ name: "Host", version: "1.0.0" });
+
+    existing.addTool({
+      execute: async () => "pong",
+      name: "ping",
+    });
+
+    await fromOpenAPI({
+      include: (operation) => operation.operationId === "getPetById",
+      server: existing,
+      spec: specUrl,
+      toolNames: { getPetById: "ping" },
+    });
+
+    const client = await connect(existing);
+
+    expect(
+      (await client.listTools()).tools.map((tool) => tool.name).sort(),
+    ).toEqual(["ping", "ping_2"]);
+    // Replaced, `ping` called the API instead.
+    expect(
+      (await client.callTool({ arguments: {}, name: "ping" })).content,
+    ).toEqual([{ text: "pong", type: "text" }]);
+    expect(
+      (await client.callTool({ arguments: { petId: 7 }, name: "ping_2" }))
+        .structuredContent,
+    ).toEqual({ id: 7, name: "Rex" });
+
+    await client.close();
+  });
+
   it("takes its name, description and version from the document", async () => {
     const client = await connect(await fromOpenAPI({ spec: specUrl }));
 

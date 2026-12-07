@@ -89,7 +89,8 @@ export type FromOpenAPIOptions<T extends ViteMCPAuth = ViteMCPAuth> = {
 
   /**
    * An existing server to register the generated tools onto, instead of
-   * creating one.
+   * creating one. A tool it already has keeps its name: an operation named
+   * like one is suffixed `_2`, `_3`, … instead of replacing it.
    */
   server?: ViteMCP<T>;
 
