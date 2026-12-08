@@ -68,23 +68,38 @@ describe("loopbackRedirectMatches", () => {
     });
   });
 
-  describe("a declaration that names a port means that port", () => {
-    it("rejects a different port", () => {
+  // RFC 8252 §7.3 makes no exception for a declared port, and a client that
+  // prefers one signs in on another when it is taken.
+  describe("a declaration that names a port matches any port too", () => {
+    it.each([
+      ["the same port", "http://localhost:1455/callback"],
+      ["another port", "http://localhost:52430/callback"],
+      ["no port", "http://localhost/callback"],
+    ])("accepts %s", (_label, requested) => {
       expect(
-        loopbackRedirectMatches(
-          "http://localhost:1455/callback",
-          "http://localhost:52430/callback",
-        ),
-      ).toBe(false);
+        loopbackRedirectMatches("http://localhost:1455/callback", requested),
+      ).toBe(true);
     });
 
-    it("accepts the same port", () => {
+    // GitHub Copilot CLI declares 33418, its preferred port.
+    it("accepts a free port for a client that prefers 33418", () => {
       expect(
         loopbackRedirectMatches(
-          "http://localhost:1455/callback",
-          "http://localhost:1455/callback",
+          "http://127.0.0.1:33418/",
+          "http://127.0.0.1:60692/",
         ),
       ).toBe(true);
+    });
+
+    it.each([
+      ["a scheme change", "https://localhost:52430/callback"],
+      ["a different loopback host", "http://127.0.0.1:52430/callback"],
+      ["a different path", "http://localhost:52430/elsewhere"],
+      ["a query string", "http://localhost:52430/callback?next=evil"],
+    ])("still rejects %s", (_label, requested) => {
+      expect(
+        loopbackRedirectMatches("http://localhost:1455/callback", requested),
+      ).toBe(false);
     });
   });
 

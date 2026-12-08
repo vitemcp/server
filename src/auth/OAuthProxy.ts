@@ -282,8 +282,8 @@ export class OAuthProxy {
     // RFC 6749 §3.1.2.3 / RFC 6819 §4.1.5 - the redirect_uri MUST be one
     // the client declared. Skipping this check is CWE-601: an attacker can
     // steal an authorization code by passing their own URL as redirect_uri.
-    // A loopback declaration that omits the port matches any port (RFC 8252
-    // §7.3); nothing else is relaxed.
+    // A loopback declaration matches on any port (RFC 8252 §7.3); nothing
+    // else is relaxed.
     if (
       !registeredUris.some((uri) =>
         loopbackRedirectMatches(uri, params.redirect_uri),

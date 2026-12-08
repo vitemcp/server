@@ -12,10 +12,11 @@
  *    obtain an available ephemeral port from the operating system at the time
  *    of the request."
  *
- * Only a declaration that omits the port is relaxed, and only the port may
- * differ: scheme, host, path, query and fragment are compared exactly, and
- * userinfo is refused outright on both sides (`http://localhost:@evil.com`
- * navigates to evil.com). A declaration that names a port means that port.
+ * That holds for a declaration that names a port as well: a client that prefers
+ * one, as GitHub Copilot CLI does 33418, signs in on another when that port is
+ * taken. Only the port may differ: scheme, host, path, query and fragment are
+ * compared exactly, and userinfo is refused outright on both sides
+ * (`http://localhost:@evil.com` navigates to evil.com).
  */
 
 /** Hosts whose port may vary, per RFC 8252 §7.3 and RFC 6761 §6.3. */
@@ -39,7 +40,7 @@ const parse = (uri: string): null | URL => {
 };
 
 /**
- * Whether `requested` is `declared` with only a port added — the single
+ * Whether `requested` is `declared` with at most its port changed — the single
  * difference RFC 8252 §7.3 permits. Everything else must be identical.
  */
 export function loopbackRedirectMatches(
@@ -64,11 +65,6 @@ export function loopbackRedirectMatches(
   }
 
   if (!isLoopbackHostname(a.hostname) || a.hostname !== b.hostname) {
-    return false;
-  }
-
-  // Only a portless declaration is relaxed; one that names a port means it.
-  if (a.port !== "") {
     return false;
   }
 

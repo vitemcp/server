@@ -240,7 +240,8 @@ export interface OAuthProxyConfig {
    * matches one of these patterns (exact string or glob with `*` / `?`);
    * otherwise the registration is rejected with `invalid_redirect_uri`. Once
    * registered, the same exact URI must be echoed back at /oauth/authorize —
-   * the proxy performs an exact per-client match per RFC 6749 §3.1.2.3.
+   * the proxy performs an exact per-client match per RFC 6749 §3.1.2.3,
+   * except that a loopback URI may come back on any port (RFC 8252 §7.3).
    *
    * Behaviour by value:
    *   - `undefined` (default): allow `http://localhost:*` and `http://127.0.0.1:*`

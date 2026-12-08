@@ -247,6 +247,24 @@ describe("OAuthProxy CIMD client resolution across legs", () => {
   });
 
   /**
+   * RFC 8252 §7.3 makes no exception for a declared port. GitHub Copilot CLI
+   * declares 33418, the port it prefers, and signs in on another when that one
+   * is taken; matching a declared port exactly refused it at authorize().
+   */
+  it("completes the round trip on a port other than the one declared", async () => {
+    served.document = {
+      ...CIMD_DOCUMENT,
+      redirect_uris: ["http://127.0.0.1:33418/"],
+    };
+
+    const callback = await roundTrip("http://127.0.0.1:60692/");
+    const location = new URL(callback.headers.get("location") as string);
+
+    expect(location.origin).toBe("http://127.0.0.1:60692");
+    expect(location.searchParams.get("code")).toBeTruthy();
+  });
+
+  /**
    * Removing a redirect URI from the document is how a CIMD client revokes it.
    * That only works if the document is read again rather than frozen into the
    * registered-client store on first resolve.
