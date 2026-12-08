@@ -366,6 +366,33 @@ const resolve = async <T extends ViteMCPAuth>(
   return typeof source === "function" ? await source(context) : source;
 };
 
+/**
+ * Reads a body as text, in the charset its `content-type` names.
+ *
+ * `Response.text()` decodes UTF-8 whatever the header says, so an API that
+ * answered in ISO-8859-1 or windows-1252 had each character past ASCII arrive
+ * as U+FFFD: `café` as `caf�`. JSON stays UTF-8, as `Response.json()` reads it:
+ * RFC 8259 requires UTF-8 and defines no charset for JSON, so a charset on it
+ * is a label to distrust, not a fact about the bytes. A charset `TextDecoder`
+ * does not know is read as UTF-8, as before.
+ */
+const readText = async (response: Response, json: boolean): Promise<string> => {
+  const charset = json
+    ? undefined
+    : /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(
+        response.headers.get("content-type") ?? "",
+      )?.[1];
+  let decoder: InstanceType<typeof TextDecoder>;
+
+  try {
+    decoder = new TextDecoder(charset);
+  } catch {
+    return response.text();
+  }
+
+  return decoder.decode(await response.arrayBuffer());
+};
+
 const readResponse = async <T extends ViteMCPAuth>(
   response: Response,
   options: ExecuteRequestOptions<T>,
@@ -376,12 +403,13 @@ const readResponse = async <T extends ViteMCPAuth>(
   // JSON, and lowercased, since media types are case-insensitive: an API that
   // answers `Application/JSON` has still answered JSON.
   const mediaType = contentType.split(";")[0].trim().toLowerCase();
+  const json = /\bjson\b/.test(mediaType);
   const label = `${route.method.toUpperCase()} ${route.path}`;
 
   if (!response.ok) {
     throw new UserError(
       `${label} failed with ${response.status} ${response.statusText}: ${truncate(
-        await response.text(),
+        await readText(response, json),
         2000,
       )}`,
     );
@@ -401,8 +429,8 @@ const readResponse = async <T extends ViteMCPAuth>(
     );
   }
 
-  const text = await response.text();
-  const parsed = /\bjson\b/.test(mediaType)
+  const text = await readText(response, json);
+  const parsed = json
     ? tryParse(text.length <= maxResponseCharacters ? text : undefined)
     : undefined;
 

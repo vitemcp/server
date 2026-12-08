@@ -1324,6 +1324,75 @@ describe("reading the response", () => {
     ]);
   });
 
+  describe("reading a body in the charset it declares", () => {
+    // "café" in ISO-8859-1, which `Response.text()` read as UTF-8: `caf�`.
+    const latin1Cafe = new Uint8Array([0x63, 0x61, 0x66, 0xe9]);
+
+    const callWith = async (respond: () => Response) => {
+      const { client } = await withRecordedCalls(petstore, {}, respond);
+
+      return client.callTool({ arguments: { petId: 7 }, name: "getPet" });
+    };
+
+    it.each([
+      "text/plain; charset=iso-8859-1",
+      "text/csv;charset=windows-1252",
+      'text/plain; Charset="ISO-8859-1"',
+    ])("decodes %s", async (contentType) => {
+      const result = await callWith(
+        () =>
+          new Response(latin1Cafe, {
+            headers: { "content-type": contentType },
+          }),
+      );
+
+      expect(result.content).toEqual([{ text: "café", type: "text" }]);
+    });
+
+    it("decodes a failure's body in its charset", async () => {
+      const result = await callWith(
+        () =>
+          new Response(latin1Cafe, {
+            headers: { "content-type": "text/plain; charset=iso-8859-1" },
+            status: 500,
+            statusText: "Internal Server Error",
+          }),
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([
+        {
+          text: "GET /pets/{petId} failed with 500 Internal Server Error: café",
+          type: "text",
+        },
+      ]);
+    });
+
+    // RFC 8259 requires UTF-8 and defines no charset for JSON, and a server
+    // that sends one anyway often has it wrong.
+    it("reads JSON as UTF-8 whatever charset it declares", async () => {
+      const result = await callWith(
+        () =>
+          new Response(JSON.stringify({ name: "café" }), {
+            headers: { "content-type": "application/json; charset=iso-8859-1" },
+          }),
+      );
+
+      expect(result.structuredContent).toEqual({ name: "café" });
+    });
+
+    it("reads a charset it does not know as UTF-8", async () => {
+      const result = await callWith(
+        () =>
+          new Response("café", {
+            headers: { "content-type": "text/plain; charset=x-unknown" },
+          }),
+      );
+
+      expect(result.content).toEqual([{ text: "café", type: "text" }]);
+    });
+  });
+
   it("truncates a response too large to hand to a model", async () => {
     const { client } = await withRecordedCalls(
       petstore,
