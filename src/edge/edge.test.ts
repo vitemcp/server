@@ -223,6 +223,25 @@ describe("EdgeViteMCP", () => {
     expect(messages[0].content.text).toBe("Tell me about otters");
   });
 
+  // The SDK answers `prompts/get` with exactly what the prompt's handler
+  // returns, and that was `messages` alone.
+  it("returns the prompt's description from prompts/get", async () => {
+    const server = makeServer();
+
+    server.addPrompt({
+      description: "A test prompt",
+      load: async () => "Hello",
+      name: "greet",
+    });
+
+    const got = await call(server, "prompts/get", { name: "greet" });
+
+    expect(got.result).toMatchObject({
+      description: "A test prompt",
+      messages: [{ content: { text: "Hello", type: "text" }, role: "user" }],
+    });
+  });
+
   // The SDK answers with an error's own numeric `code` when it has one, and
   // ordinary errors carry one: gRPC clients use 14, so that reached the client
   // as the JSON-RPC error code, with the error's `data`.

@@ -510,10 +510,18 @@ export class EdgeViteMCP {
         ? ownKeysOnly(z.object(shape))
         : undefined;
 
+      // The SDK answers `prompts/get` with exactly what `load` returns, so the
+      // description `prompts/list` shows is added here.
+      const descriptionField =
+        prompt.description === undefined
+          ? {}
+          : { description: prompt.description };
+
       const load = async (args?: Record<string, string>) => {
         try {
           const text = await prompt.load(args ?? {});
           return {
+            ...descriptionField,
             messages: [
               { content: { text, type: "text" }, role: "user" as const },
             ],

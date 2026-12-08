@@ -1364,6 +1364,14 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     for (const prompt of prompts) {
       const argsSchema = promptArgsSchema(prompt);
 
+      // The SDK answers `prompts/get` with exactly what `load` returns, so the
+      // description `prompts/list` shows is added here. One the loaded result
+      // brings wins.
+      const descriptionField =
+        prompt.description === undefined
+          ? {}
+          : { description: prompt.description };
+
       const load = async (
         args: Record<string, string> | undefined,
         ctx: unknown,
@@ -1374,10 +1382,11 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
           const loaded = await prompt.load(args ?? {}, context);
 
           if (typeof loaded !== "string") {
-            return loaded;
+            return { ...descriptionField, ...loaded };
           }
 
           return {
+            ...descriptionField,
             messages: [
               {
                 content: { text: loaded, type: "text" },
