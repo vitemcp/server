@@ -53,6 +53,7 @@ import { withoutTrailingSlash } from "./auth/utils/trailingSlash.js";
 import { cancelResponseBody } from "./cancelResponseBody.js";
 import { formatBytes } from "./formatBytes.js";
 import { ownKeysOnly } from "./ownKeysOnly.js";
+import { timerDelay } from "./timerDelay.js";
 import { resolveMaxToolInputElements } from "./toolInputLimit.js";
 import {
   type JsonSchemaConverter,
@@ -2131,7 +2132,7 @@ const withTimeout = <T>(
       // error the caller receives.
       timeout.controller.abort(error);
       reject(error);
-    }, timeout.ms);
+    }, timerDelay(timeout.ms));
 
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });

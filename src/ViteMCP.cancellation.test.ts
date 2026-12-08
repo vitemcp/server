@@ -14,6 +14,7 @@
  */
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { setTimeout as delay } from "timers/promises";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -150,6 +151,44 @@ describe("context.signal", () => {
       message: "Tool 'slow' timed out after 50ms",
     });
   });
+
+  // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, so a tool
+  // declared with no deadline to speak of timed out on every call.
+  it.each([Infinity, 2 ** 31])(
+    "does not time out a tool whose timeoutMs is past a timer's range (%s)",
+    async (timeoutMs) => {
+      let abortedDuring: boolean | undefined;
+
+      const server = new ViteMCP({ name: "Cancellation", version: "1.0.0" });
+
+      server.addTool({
+        description: "Outlasts a timer that fires early",
+        execute: async (_args, context) => {
+          await delay(50);
+          abortedDuring = context.signal.aborted;
+          return "done";
+        },
+        name: "patient",
+        parameters: z.object({}),
+        timeoutMs,
+      });
+
+      await runWithTestServer({
+        run: async ({ client }) => {
+          const result = await client.callTool({
+            arguments: {},
+            name: "patient",
+          });
+
+          expect(result.isError).toBeFalsy();
+          expect(result.content).toEqual([{ text: "done", type: "text" }]);
+        },
+        server,
+      });
+
+      expect(abortedDuring).toBe(false);
+    },
+  );
 
   it("aborts when the client disconnects mid-call", async () => {
     const started = deferred<void>();
