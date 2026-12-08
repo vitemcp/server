@@ -10,6 +10,7 @@
  * instead of a raw `TimeoutError`/`AbortError`.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { setTimeout as delay } from "timers/promises";
 import { describe, expect, it, vi } from "vitest";
 
 import { OAuthProxy } from "./OAuthProxy.js";
@@ -158,4 +159,33 @@ describe("OAuthProxy - Upstream Request Timeout", () => {
     proxy.destroy();
     fetchSpy.mockRestore();
   });
+
+  // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, and
+  // `AbortSignal.timeout()` throws for `Infinity`, so every exchange failed.
+  it.each([Infinity, 2 ** 31])(
+    "exchanges the code with an upstreamRequestTimeoutMs of %s",
+    async (upstreamRequestTimeoutMs) => {
+      const proxy = new OAuthProxy({ ...baseConfig, upstreamRequestTimeoutMs });
+      // An upstream that takes a moment to answer: a signal that fired early
+      // has aborted by then.
+      const fetchSpy = vi
+        .spyOn(global, "fetch")
+        .mockImplementation(async (_input, init) => {
+          await delay(20);
+          init?.signal?.throwIfAborted();
+
+          return Response.json({
+            access_token: "upstream-access-token",
+            token_type: "Bearer",
+          });
+        });
+
+      await expect(
+        (proxy as any).exchangeUpstreamCode("auth-code", transaction),
+      ).resolves.toMatchObject({ accessToken: "upstream-access-token" });
+
+      proxy.destroy();
+      fetchSpy.mockRestore();
+    },
+  );
 });

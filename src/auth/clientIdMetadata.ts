@@ -11,6 +11,8 @@ import { lookup as dnsLookup } from "node:dns";
 import { isIP } from "node:net";
 import { Agent, request } from "undici";
 
+import { timerDelay } from "../timerDelay.js";
+
 /** Metadata document as served by the client. */
 export interface ClientIdMetadata {
   application_type?: "native" | "web";
@@ -444,16 +446,17 @@ export class ClientIdMetadataResolver {
     headers: Record<string, string | string[] | undefined>;
   }> {
     let response;
+    const timeoutMs = timerDelay(this.#options.fetchTimeoutMs);
 
     try {
       response = await request(url, {
         dispatcher: ssrfSafeAgent,
         headers: { accept: "application/json" },
-        headersTimeout: this.#options.fetchTimeoutMs,
+        headersTimeout: timeoutMs,
         // No redirect interceptor is installed, so redirects are not
         // followed: a hop to an internal address is the classic SSRF bypass.
         method: "GET",
-        signal: AbortSignal.timeout(this.#options.fetchTimeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       throw new ClientIdMetadataError(

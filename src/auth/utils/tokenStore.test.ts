@@ -3,7 +3,7 @@
  */
 
 import { setTimeout as delay } from "timers/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TokenStorage } from "../types.js";
 
@@ -86,6 +86,19 @@ describe("MemoryTokenStorage", () => {
     // stop a process that has nothing else to do from exiting.
     it("should not keep the process alive", () => {
       expect(storage["cleanupInterval"]?.hasRef()).toBe(false);
+    });
+
+    // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, so a sweep
+    // meant to run next to never ran in a loop.
+    it("should not sweep in a loop when the interval is past a timer's range", async () => {
+      const longLived = new MemoryTokenStorage(Infinity);
+      const cleanup = vi.spyOn(longLived, "cleanup");
+
+      await delay(30);
+
+      expect(cleanup).not.toHaveBeenCalled();
+
+      longLived.destroy();
     });
   });
 

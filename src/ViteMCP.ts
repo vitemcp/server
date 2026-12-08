@@ -180,7 +180,9 @@ const readMedia = async (
   try {
     if ("url" in source) {
       const response = await fetch(source.url, {
-        signal: AbortSignal.timeout(source.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(
+          timerDelay(source.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS),
+        ),
       });
 
       if (!response.ok) {

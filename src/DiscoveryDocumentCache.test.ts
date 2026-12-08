@@ -470,3 +470,29 @@ test("passes an AbortSignal to the discovery fetch", async () => {
 
   fetchSpy.mockRestore();
 });
+
+// Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, and
+// `AbortSignal.timeout()` throws for `Infinity` or a fraction of a millisecond.
+test.each([Infinity, 2 ** 31, (0.1 + 0.2) * 1000])(
+  "fetches with a timeoutMs of %s",
+  async (timeoutMs) => {
+    const cache = new DiscoveryDocumentCache({ timeoutMs });
+    const testUrl = "https://auth.example.com/.well-known/openid-configuration";
+    // An upstream that takes a moment to answer: a signal that fired early has
+    // aborted by then.
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (_input, init) => {
+        await delay(20);
+        init?.signal?.throwIfAborted();
+
+        return Response.json({ issuer: "https://auth.example.com" });
+      });
+
+    await expect(cache.get(testUrl)).resolves.toEqual({
+      issuer: "https://auth.example.com",
+    });
+
+    fetchSpy.mockRestore();
+  },
+);

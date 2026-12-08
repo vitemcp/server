@@ -1,4 +1,5 @@
 import { cancelResponseBody } from "./cancelResponseBody.js";
+import { timerDelay } from "./timerDelay.js";
 
 export class DiscoveryDocumentCache {
   public get size(): number {
@@ -126,7 +127,7 @@ export class DiscoveryDocumentCache {
     let res: Response;
     try {
       res = await fetch(url, {
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(timerDelay(this.#timeoutMs)),
       });
     } catch (error) {
       if (

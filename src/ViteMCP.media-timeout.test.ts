@@ -9,6 +9,7 @@
  * "timed out after ...ms" error instead of hanging forever, while non-timeout
  * failures keep their original error message.
  */
+import { setTimeout as delay } from "timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audioContent, imageContent } from "./ViteMCP.js";
@@ -156,4 +157,32 @@ describe("imageContent/audioContent fetch timeout", () => {
       "Failed to fetch audio from URL (https://media.example.com/missing.mp3): fetch failed",
     );
   });
+});
+
+// Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, and
+// `AbortSignal.timeout()` throws for `Infinity`, so a caller asking for no
+// deadline to speak of had every fetch fail.
+describe("imageContent/audioContent with a timeoutMs past a timer's range", () => {
+  beforeEach(() => {
+    mediaFetchMock.mockReset();
+    // A server that takes a moment to answer: a signal that fired early has
+    // aborted by then.
+    mediaFetchMock.mockImplementation(
+      async (_input: unknown, init?: { signal?: AbortSignal }) => {
+        await delay(20);
+        init?.signal?.throwIfAborted();
+
+        return new Response(new Uint8Array(PNG_BUFFER));
+      },
+    );
+  });
+
+  it.each([Infinity, 2 ** 31])(
+    "fetches with a timeoutMs of %s",
+    async (timeoutMs) => {
+      await expect(
+        imageContent({ timeoutMs, url: "https://media.example.com/pixel.png" }),
+      ).resolves.toMatchObject({ mimeType: "image/png", type: "image" });
+    },
+  );
 });

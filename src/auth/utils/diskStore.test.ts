@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { chmod, mkdir, readdir, rm, stat, writeFile } from "fs/promises";
 import { join } from "path";
+import { setTimeout as delay } from "timers/promises";
 import {
   afterAll,
   afterEach,
@@ -226,6 +227,22 @@ describe("DiskStore", () => {
     const store = new DiskStore({ directory: TEST_DIR });
 
     expect(store["cleanupInterval"]?.hasRef()).toBe(false);
+
+    store.destroy();
+  });
+
+  // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, so a sweep
+  // meant to run next to never walked the whole directory in a loop.
+  it("should not sweep in a loop when cleanupIntervalMs is past a timer's range", async () => {
+    const store = new DiskStore({
+      cleanupIntervalMs: Infinity,
+      directory: TEST_DIR,
+    });
+    const cleanup = vi.spyOn(store, "cleanup");
+
+    await delay(30);
+
+    expect(cleanup).not.toHaveBeenCalled();
 
     store.destroy();
   });

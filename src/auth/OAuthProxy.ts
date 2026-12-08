@@ -23,6 +23,7 @@ import type {
   UpstreamTokenSet,
 } from "./types.js";
 
+import { timerDelay } from "../timerDelay.js";
 import {
   ClientIdMetadataError,
   ClientIdMetadataResolver,
@@ -1340,8 +1341,10 @@ export class OAuthProxy {
         headers,
         method: "POST",
         signal: AbortSignal.timeout(
-          this.config.upstreamRequestTimeoutMs ??
-            DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
+          timerDelay(
+            this.config.upstreamRequestTimeoutMs ??
+              DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
+          ),
         ),
       });
     } catch (error) {
