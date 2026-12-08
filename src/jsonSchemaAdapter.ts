@@ -211,6 +211,20 @@ function toIssue(error: AjvErrorObject): StandardSchemaV1.Issue {
     path.push(missingProperty);
   }
 
+  // An unexpected property is reported against its parent object too, which
+  // told the caller an object had a key too many but not which key to drop.
+  // `unevaluatedProperties` (2019-09 and 2020-12) names it a param of its own.
+  const unexpectedProperty =
+    error.keyword === "additionalProperties"
+      ? error.params?.additionalProperty
+      : error.keyword === "unevaluatedProperties"
+        ? error.params?.unevaluatedProperty
+        : undefined;
+
+  if (typeof unexpectedProperty === "string") {
+    path.push(unexpectedProperty);
+  }
+
   return {
     message: error.message || "Validation error",
     path,

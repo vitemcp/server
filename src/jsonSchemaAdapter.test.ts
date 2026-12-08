@@ -48,6 +48,31 @@ test("points a missing-property issue at the missing field", async () => {
   expect(result.issues?.map((issue) => issue.path)).toContainEqual(["name"]);
 });
 
+// AJV reports an unexpected key against its parent object as well, so a
+// caller was told its arguments had a key too many, but not which one. An
+// OpenAPI tool's inputs are closed, so every mistyped argument hit this.
+test.each([
+  ["additionalProperties", { additionalProperties: false }],
+  ["unevaluatedProperties", { unevaluatedProperties: false }],
+])("points an %s issue at the unexpected key", async (_, closed) => {
+  const schema = jsonSchemaAdapter({
+    properties: { name: { type: "string" } },
+    type: "object",
+    ...closed,
+  });
+
+  const result = await schema["~standard"].validate({
+    extra: 1,
+    name: "x",
+    other: 2,
+  });
+
+  expect(result.issues?.map((issue) => issue.path)).toEqual([
+    ["extra"],
+    ["other"],
+  ]);
+});
+
 test("reports paths into nested objects and arrays", async () => {
   const schema = jsonSchemaAdapter({
     properties: {
