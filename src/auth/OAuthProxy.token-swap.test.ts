@@ -933,6 +933,91 @@ describe("OAuthProxy - Swap Mode Refresh Token", () => {
     proxy.destroy();
   });
 
+  describe("the upstream ID token across a refresh", () => {
+    /** An unsigned JWT carrying `claims`, as an upstream ID token. */
+    const idTokenWith = (claims: Record<string, unknown>) =>
+      [{ alg: "none" }, claims]
+        .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+        .concat("signature")
+        .join(".");
+
+    const claimsOf = (jwt: string) =>
+      JSON.parse(
+        Buffer.from(jwt.split(".")[1], "base64url").toString(),
+      ) as Record<string, unknown>;
+
+    /**
+     * Gets tokens whose grant holds `idToken`, then refreshes them against an
+     * upstream that answers with `refreshedIdToken`, or with no ID token.
+     */
+    const refresh = async (
+      proxy: OAuthProxy,
+      idToken: string,
+      refreshedIdToken?: string,
+    ) => {
+      const initialTokens = await getInitialTokens(proxy, { idToken });
+
+      if (refreshedIdToken) {
+        fetchSpy.mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              access_token: "new-upstream-access-token",
+              expires_in: 3600,
+              id_token: refreshedIdToken,
+              refresh_token: "new-upstream-refresh-token",
+              token_type: "Bearer",
+            }),
+            { headers: { "Content-Type": "application/json" }, status: 200 },
+          ),
+        );
+      }
+
+      return proxy.exchangeRefreshToken({
+        ...initialTokens.client,
+        grant_type: "refresh_token",
+        refresh_token: initialTokens.refresh_token!,
+      });
+    };
+
+    // OIDC Core §12.2: a refresh response may leave the ID token out. It
+    // replaced the stored one with `undefined`, and every claim taken from it
+    // dropped out of the tokens issued after the refresh.
+    it("keeps the one the grant has when the refresh returns none", async () => {
+      const proxy = new OAuthProxy(baseConfig);
+      const idToken = idTokenWith({ email: "user@example.com", sub: "user-1" });
+
+      const refreshed = await refresh(proxy, idToken);
+
+      expect(claimsOf(refreshed.access_token).email).toBe("user@example.com");
+      expect(
+        (await proxy.loadUpstreamTokens(refreshed.access_token))?.idToken,
+      ).toBe(idToken);
+
+      proxy.destroy();
+    });
+
+    it("takes the one the refresh returns", async () => {
+      const proxy = new OAuthProxy(baseConfig);
+      const newIdToken = idTokenWith({
+        email: "new@example.com",
+        sub: "user-1",
+      });
+
+      const refreshed = await refresh(
+        proxy,
+        idTokenWith({ email: "old@example.com", sub: "user-1" }),
+        newIdToken,
+      );
+
+      expect(claimsOf(refreshed.access_token).email).toBe("new@example.com");
+      expect(
+        (await proxy.loadUpstreamTokens(refreshed.access_token))?.idToken,
+      ).toBe(newIdToken);
+
+      proxy.destroy();
+    });
+  });
+
   it("should enforce one-time use of refresh tokens", async () => {
     const tokenStorage = new MemoryTokenStorage();
     const proxy = new OAuthProxy({

@@ -1657,6 +1657,12 @@ export class OAuthProxy {
         refreshedUpstreamTokens.scope = upstreamTokens.scope;
       }
 
+      // OIDC Core §12.2: a refresh response may leave the ID token out. Keep
+      // the one the grant has, or the claims taken from it, such as `email`,
+      // drop out of every token issued from here on. It is the earlier token,
+      // so its own `exp` may have passed.
+      refreshedUpstreamTokens.idToken ??= upstreamTokens.idToken;
+
       const refreshTokenTtl =
         refreshedUpstreamTokens.refreshExpiresIn ??
         this.config.refreshTokenTtl ??
