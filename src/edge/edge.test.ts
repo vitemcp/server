@@ -223,6 +223,39 @@ describe("EdgeViteMCP", () => {
     expect(messages[0].content.text).toBe("Tell me about otters");
   });
 
+  // The SDK answers with an error's own numeric `code` when it has one, and
+  // ordinary errors carry one: gRPC clients use 14, so that reached the client
+  // as the JSON-RPC error code, with the error's `data`.
+  it.each([
+    ["resources/read", { uri: "test://failing" }],
+    ["prompts/get", { name: "failing" }],
+  ])(
+    "answers -32603 when the handler behind %s throws an error with a code of its own",
+    async (method, params) => {
+      const server = makeServer();
+      const fail = async (): Promise<never> => {
+        throw Object.assign(new Error("Upstream is unavailable"), {
+          code: 14,
+          data: { host: "10.0.0.7" },
+        });
+      };
+
+      server.addResource({
+        load: fail,
+        name: "failing",
+        uri: "test://failing",
+      });
+      server.addPrompt({ load: fail, name: "failing" });
+
+      const { error } = await call(server, method, params);
+
+      expect(error).toStrictEqual({
+        code: -32603,
+        message: "Upstream is unavailable",
+      });
+    },
+  );
+
   // The SDK refuses to register a name or URI twice, and the server is built
   // for every request, so adding one again failed every request with a 500.
   it("replaces a tool added again under the same name", async () => {

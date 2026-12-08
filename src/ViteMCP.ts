@@ -55,6 +55,7 @@ import { formatBytes } from "./formatBytes.js";
 import { ownKeysOnly } from "./ownKeysOnly.js";
 import { timerDelay } from "./timerDelay.js";
 import { resolveMaxToolInputElements } from "./toolInputLimit.js";
+import { toProtocolError } from "./toProtocolError.js";
 import {
   type JsonSchemaConverter,
   toSdkSchema,
@@ -1299,6 +1300,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
                 uri: body.uri ?? uri.toString(),
               })),
             };
+          } catch (error) {
+            throw toProtocolError(error);
           } finally {
             release();
           }
@@ -1321,8 +1324,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
             : undefined);
 
         if (completer) {
-          complete[arg.name] = async (value: string) =>
-            (await completer(value)).values;
+          complete[arg.name] = toSdkCompleter(completer);
         }
       }
 
@@ -1350,6 +1352,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
                 uri: body.uri ?? uri.toString(),
               })),
             };
+          } catch (error) {
+            throw toProtocolError(error);
           } finally {
             release();
           }
@@ -1381,6 +1385,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
               },
             ],
           };
+        } catch (error) {
+          throw toProtocolError(error);
         } finally {
           release();
         }
@@ -2338,6 +2344,20 @@ const alreadyParsed = (schema: StandardSchemaV1): StandardSchemaV1 => ({
   },
 });
 
+/**
+ * A completer as the SDK calls it: answered with the values alone, and what it
+ * throws answered as `toProtocolError` says.
+ */
+const toSdkCompleter =
+  (completer: (value: string) => Promise<Completion>) =>
+  async (value: string): Promise<string[]> => {
+    try {
+      return (await completer(value)).values;
+    } catch (error) {
+      throw toProtocolError(error);
+    }
+  };
+
 const promptArgsSchema = <T extends ViteMCPAuth>(prompt: Prompt<T>) => {
   const args = prompt.arguments;
 
@@ -2382,10 +2402,7 @@ const promptArgsSchema = <T extends ViteMCPAuth>(prompt: Prompt<T>) => {
       ? valueSchema.describe(arg.description)
       : valueSchema;
     const base = completer
-      ? completable(
-          described,
-          (async (value: string) => (await completer(value)).values) as never,
-        )
+      ? completable(described, toSdkCompleter(completer) as never)
       : described;
     shape[arg.name] = (arg.required ? base : base.optional()) as z.ZodType;
   }

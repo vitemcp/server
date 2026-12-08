@@ -13,6 +13,7 @@ import { z } from "zod";
 import { formatBytes } from "../formatBytes.js";
 import { ownKeysOnly } from "../ownKeysOnly.js";
 import { resolveMaxToolInputElements } from "../toolInputLimit.js";
+import { toProtocolError } from "../toProtocolError.js";
 import {
   type JsonSchemaConverter,
   toSdkSchema,
@@ -480,17 +481,21 @@ export class EdgeViteMCP {
         resource.uri,
         { description: resource.description, mimeType: resource.mimeType },
         (async (uri: URL) => {
-          const loaded = await resource.load();
-          const body = typeof loaded === "string" ? { text: loaded } : loaded;
-          return {
-            contents: [
-              {
-                ...body,
-                mimeType: body.mimeType ?? resource.mimeType,
-                uri: uri.toString(),
-              },
-            ],
-          };
+          try {
+            const loaded = await resource.load();
+            const body = typeof loaded === "string" ? { text: loaded } : loaded;
+            return {
+              contents: [
+                {
+                  ...body,
+                  mimeType: body.mimeType ?? resource.mimeType,
+                  uri: uri.toString(),
+                },
+              ],
+            };
+          } catch (error) {
+            throw toProtocolError(error);
+          }
         }) as never,
       );
     }
@@ -506,12 +511,16 @@ export class EdgeViteMCP {
         : undefined;
 
       const load = async (args?: Record<string, string>) => {
-        const text = await prompt.load(args ?? {});
-        return {
-          messages: [
-            { content: { text, type: "text" }, role: "user" as const },
-          ],
-        };
+        try {
+          const text = await prompt.load(args ?? {});
+          return {
+            messages: [
+              { content: { text, type: "text" }, role: "user" as const },
+            ],
+          };
+        } catch (error) {
+          throw toProtocolError(error);
+        }
       };
 
       server.registerPrompt(
