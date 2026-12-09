@@ -817,3 +817,67 @@ describe("fromOpenAPI, a response that offers alternatives with oneOf", () => {
     expect(result.isError).toBe(true);
   });
 });
+
+/**
+ * A type list that names a type twice, as PostHog's document does with
+ * `["boolean", "null", "null"]`. Every dialect's meta-schema refuses one, so
+ * the tool's input schema failed to compile and every call to the tool failed.
+ */
+describe("fromOpenAPI, a type list that repeats a member", () => {
+  it("advertises each member once and takes calls", async () => {
+    const sent: unknown[] = [];
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (_input, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+
+          return new Response("{}", {
+            headers: { "content-type": "application/json" },
+          });
+        }) as typeof fetch,
+        spec: {
+          components: {
+            schemas: {
+              Alert: {
+                properties: { enabled: { type: ["boolean", "null", "null"] } },
+                type: "object",
+              },
+            },
+          },
+          info: { title: "Alerts", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/alerts": {
+              patch: {
+                operationId: "updateAlert",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Alert" },
+                    },
+                  },
+                },
+                responses: { "200": { description: "OK" } },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const { tools } = await client.listTools();
+    expect(tools[0].inputSchema.properties?.enabled).toEqual({
+      type: ["boolean", "null"],
+    });
+
+    const result = await client.callTool({
+      arguments: { enabled: null },
+      name: "updateAlert",
+    });
+    expect(result.isError).toBeFalsy();
+    expect(sent).toEqual([{ enabled: null }]);
+
+    await client.close();
+  });
+});

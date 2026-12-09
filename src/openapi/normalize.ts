@@ -364,17 +364,20 @@ export const isMarked = (
 };
 
 /**
- * Reconciles the three places OpenAPI diverges from the JSON Schema dialect
- * AJV compiles, each of which is common enough in published documents to be
- * worth handling rather than reporting.
+ * Reconciles the places published documents diverge from the JSON Schema
+ * dialect AJV compiles, each of which is common enough to be worth handling
+ * rather than reporting.
  *
  * `nullable: true` widens a sibling `type` in OpenAPI 3.0 but is not itself a
  * JSON Schema keyword, and AJV rejects one that has no `type` to widen — which
  * documents do emit, as a sibling of `oneOf` or `$ref`. Draft-04's boolean
  * `exclusiveMinimum`/`exclusiveMaximum` qualify a sibling bound rather than
- * being one. And a `required: true` left over from draft-04 belongs on the
+ * being one. A `required: true` left over from draft-04 belongs on the
  * parent as a list, not on the property as a flag; there is nothing to
- * translate it into here, so it is dropped.
+ * translate it into here, so it is dropped. And a `type` list that names a
+ * type twice, as PostHog's `["boolean", "null", "null"]` does, is refused by
+ * every dialect's meta-schema, which failed the tool's whole input schema;
+ * naming each type once means the same.
  */
 const normalizeKeywords = (
   schema: Record<string, unknown>,
@@ -383,7 +386,8 @@ const normalizeKeywords = (
     !("nullable" in schema) &&
     !("required" in schema) &&
     typeof schema.exclusiveMaximum !== "boolean" &&
-    typeof schema.exclusiveMinimum !== "boolean"
+    typeof schema.exclusiveMinimum !== "boolean" &&
+    !repeatsAType(schema.type)
   ) {
     return schema;
   }
@@ -425,8 +429,15 @@ const normalizeKeywords = (
     }
   }
 
+  if (repeatsAType(result.type)) {
+    result.type = [...new Set(result.type)];
+  }
+
   return result;
 };
+
+const repeatsAType = (type: unknown): type is unknown[] =>
+  Array.isArray(type) && new Set(type).size < type.length;
 
 /**
  * Reads an RFC 6901 JSON Pointer, given as the path part of a fragment.

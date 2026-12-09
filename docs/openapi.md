@@ -230,8 +230,9 @@ sent as the text `null`, and so is a `null` item or member of one:
 `components.schemas` referenced by an operation travel with it as `$defs` —
 only the ones it actually reaches, so `tools/list` does not carry the whole
 document once per tool. OpenAPI's `nullable`, draft-04 boolean
-`exclusiveMinimum`/`exclusiveMaximum`, and a stray `required: true` are
-normalized on the way, since none of them compiles as JSON Schema.
+`exclusiveMinimum`/`exclusiveMaximum`, a stray `required: true`, and a `type`
+list that names a type twice are normalized on the way, since none of them
+compiles as JSON Schema.
 
 A `readOnly` property is not required in a tool's input, even where the
 schema's `required` lists it: OpenAPI applies that to the response only, and

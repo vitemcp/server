@@ -169,6 +169,39 @@ describe("OpenAPI keywords that JSON Schema does not have", () => {
     });
   });
 
+  // PostHog's document writes `["boolean", "null", "null"]`. Every dialect's
+  // meta-schema refuses a type list that repeats a member, so the tool's whole
+  // input schema failed to compile, and every call to it with it.
+  it("names each member of a type list once", () => {
+    expect(
+      normalize({
+        properties: { enabled: { type: ["boolean", "null", "null"] } },
+        type: "object",
+      }),
+    ).toEqual({
+      properties: { enabled: { type: ["boolean", "null"] } },
+      type: "object",
+    });
+
+    expect(normalize({ nullable: true, type: ["string", "string"] })).toEqual({
+      type: ["string", "null"],
+    });
+  });
+
+  it("leaves a repeated type list inside example data alone", () => {
+    expect(
+      normalize({
+        const: { type: ["a", "a"] },
+        example: { type: ["a", "a"] },
+        type: "object",
+      }),
+    ).toEqual({
+      const: { type: ["a", "a"] },
+      example: { type: ["a", "a"] },
+      type: "object",
+    });
+  });
+
   it("does not rewrite a $ref-shaped key inside example data", () => {
     const normalizer = createSchemaNormalizer(
       documentWith({ Pet: { type: "object" } }),
