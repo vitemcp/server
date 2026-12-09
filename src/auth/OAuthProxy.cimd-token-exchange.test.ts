@@ -179,6 +179,34 @@ describe("OAuthProxy CIMD client resolution across legs", () => {
       }),
     ).rejects.toMatchObject({ code: "invalid_client" });
   });
+
+  /**
+   * The proxy serves a metadata document client with no secret, so it cannot
+   * authenticate one whose document asks for `private_key_jwt`. Let through,
+   * that client would go without the authentication it asked for, so both
+   * legs refuse it (CIMD draft §5).
+   */
+  it("refuses a client whose document rules out auth method none, on both legs", async () => {
+    served.document = {
+      ...CIMD_DOCUMENT,
+      jwks_uri: "https://client.example.com/jwks.json",
+      token_endpoint_auth_method: "private_key_jwt",
+    };
+
+    await expect(
+      proxy.authorize(buildAuthParams(EPHEMERAL_REDIRECT)),
+    ).rejects.toMatchObject({ code: "invalid_client" });
+    await expect(
+      proxy.exchangeAuthorizationCode({
+        client_id: CLIENT_ID,
+        code: "not-a-real-code",
+        code_verifier: "a".repeat(64),
+        grant_type: "authorization_code",
+        redirect_uri: EPHEMERAL_REDIRECT,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_client" });
+  });
+
   /**
    * Drive a whole authorization: authorize, then hand the upstream callback
    * back. The upstream token endpoint is stubbed, so this exercises the

@@ -261,5 +261,61 @@ describe("Client ID Metadata Documents", () => {
         validateClientIdMetadata(doc({ redirect_uris: [42] }), URL_ID),
       ).toThrow(/redirect_uris/);
     });
+
+    // A metadata document client is served as a public one, with no secret,
+    // so its document has to allow auth method "none". The list outranks the
+    // single method, and a document with neither means "none" (CIMD §5).
+    it.each([
+      ["names no method", {}],
+      ["names none", { token_endpoint_auth_method: "none" }],
+      [
+        "lists none among others",
+        { token_endpoint_auth_methods_supported: ["private_key_jwt", "none"] },
+      ],
+      [
+        "lists none beside another single method",
+        {
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["private_key_jwt", "none"],
+        },
+      ],
+      [
+        "leaves both null",
+        {
+          token_endpoint_auth_method: null,
+          token_endpoint_auth_methods_supported: null,
+        },
+      ],
+    ])("accepts a document that %s", (_, overrides) => {
+      expect(() =>
+        validateClientIdMetadata(doc(overrides), URL_ID),
+      ).not.toThrow();
+    });
+
+    it.each([
+      [
+        "names another method",
+        { token_endpoint_auth_method: "private_key_jwt" },
+      ],
+      [
+        "lists only other methods",
+        { token_endpoint_auth_methods_supported: ["private_key_jwt"] },
+      ],
+      [
+        "lists no none beside a single none",
+        {
+          token_endpoint_auth_method: "none",
+          token_endpoint_auth_methods_supported: ["private_key_jwt"],
+        },
+      ],
+      [
+        "gives the list as a string",
+        { token_endpoint_auth_methods_supported: "none" },
+      ],
+    ])("refuses a document that %s", (_, overrides) => {
+      expect(() => validateClientIdMetadata(doc(overrides), URL_ID)).toThrow(
+        /token endpoint auth method "none"/,
+      );
+    });
   });
 });

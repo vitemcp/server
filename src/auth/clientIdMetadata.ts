@@ -25,6 +25,7 @@ export interface ClientIdMetadata {
   response_types?: string[];
   scope?: string;
   token_endpoint_auth_method?: string;
+  token_endpoint_auth_methods_supported?: string[];
 }
 
 export interface ClientIdMetadataOptions {
@@ -345,6 +346,27 @@ export const validateClientIdMetadata = (
     !doc.redirect_uris.every((uri) => typeof uri === "string")
   ) {
     throw new ClientIdMetadataError("Client metadata is missing redirect_uris");
+  }
+
+  // The proxy serves a metadata document client as a public one, with no
+  // secret: token endpoint auth method "none". A document that rules it out
+  // asks for authentication this server cannot do, and letting that client in
+  // would drop the authentication it asked for, so it is refused (CIMD draft
+  // §5). The list outranks the single method; a document with neither, or
+  // with both null, means "none".
+  const authMethods =
+    doc.token_endpoint_auth_methods_supported ??
+    (doc.token_endpoint_auth_method == null
+      ? undefined
+      : [doc.token_endpoint_auth_method]);
+
+  if (
+    authMethods !== undefined &&
+    !(Array.isArray(authMethods) && authMethods.includes("none"))
+  ) {
+    throw new ClientIdMetadataError(
+      'Client metadata rules out token endpoint auth method "none", the only one a metadata document client can use here',
+    );
   }
 
   return doc as unknown as ClientIdMetadata;

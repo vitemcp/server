@@ -1437,7 +1437,11 @@ document looks like this:
 ```
 
 Such a client is a public one — it holds no secret — so the proxy requires
-`S256` PKCE from it, whatever `allowPlainPkce` is set to.
+`S256` PKCE from it, whatever `allowPlainPkce` is set to. Its document has to
+allow token endpoint auth method `none`: one whose
+`token_endpoint_auth_methods_supported` leaves `none` out, or, without that
+list, whose `token_endpoint_auth_method` is something else, is refused with
+`invalid_client`. A document that names neither means `none`.
 
 > [!WARNING]
 >
