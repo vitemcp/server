@@ -48,6 +48,34 @@ test("points a missing-property issue at the missing field", async () => {
   expect(result.issues?.map((issue) => issue.path)).toContainEqual(["name"]);
 });
 
+// A property that another one requires is reported against the parent object
+// too. 2019-09 and 2020-12 write that rule as `dependentRequired`, draft-07 as
+// `dependencies`.
+test.each([
+  [
+    "dependencies",
+    {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      dependencies: { card: ["cvc", "zip"] },
+    },
+  ],
+  ["dependentRequired", { dependentRequired: { card: ["cvc", "zip"] } }],
+])("points a %s issue at the missing field", async (_, rule) => {
+  const schema = jsonSchemaAdapter({
+    properties: {
+      card: { type: "string" },
+      cvc: { type: "string" },
+      zip: { type: "string" },
+    },
+    type: "object",
+    ...rule,
+  });
+
+  const result = await schema["~standard"].validate({ card: "4242" });
+
+  expect(result.issues?.map((issue) => issue.path)).toEqual([["cvc"], ["zip"]]);
+});
+
 // AJV reports an unexpected key against its parent object as well, so a
 // caller was told its arguments had a key too many, but not which one. An
 // OpenAPI tool's inputs are closed, so every mistyped argument hit this.

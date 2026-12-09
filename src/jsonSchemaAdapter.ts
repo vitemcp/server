@@ -188,6 +188,18 @@ async function compileSchema(
   return ajv.compile(body);
 }
 
+/**
+ * Keywords AJV reports against the parent object, naming the property that is
+ * missing in `params.missingProperty`. Besides `required`, they are those for a
+ * property another one requires: `dependentRequired` in 2019-09 and 2020-12,
+ * `dependencies` in draft-07.
+ */
+const MISSING_PROPERTY_KEYWORDS = new Set([
+  "dependencies",
+  "dependentRequired",
+  "required",
+]);
+
 function toIssue(error: AjvErrorObject): StandardSchemaV1.Issue {
   // Only the first split element is the empty string before the leading `/`.
   // Any other empty segment is a property named "", which is a legal key.
@@ -207,7 +219,10 @@ function toIssue(error: AjvErrorObject): StandardSchemaV1.Issue {
   // `params`. Appending it points the issue at the field the user has to fix.
   const missingProperty = error.params?.missingProperty;
 
-  if (error.keyword === "required" && typeof missingProperty === "string") {
+  if (
+    MISSING_PROPERTY_KEYWORDS.has(error.keyword) &&
+    typeof missingProperty === "string"
+  ) {
     path.push(missingProperty);
   }
 
