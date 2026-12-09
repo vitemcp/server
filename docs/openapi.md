@@ -183,8 +183,9 @@ validated against its entire schema.
 
 A JSON body the operation marks `required` is sent as `{}` when no argument
 fills it: one whose properties are all optional, called with only a path
-parameter, or one the document gives no schema. An optional body that nothing
-fills is left out.
+parameter, or one the document gives no schema. A required form-urlencoded body
+is sent the same way, as an empty form with its `Content-Type`. An optional body
+that nothing fills is left out.
 
 A body is optional unless `requestBody.required` is `true`, and an optional
 body's required properties are required only once it is sent: a call may leave

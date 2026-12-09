@@ -712,7 +712,7 @@ describe("building the request", () => {
   // An update body is typically all optional properties, so a call can fill
   // none of them — and a server that requires the body refuses a request that
   // arrives without one.
-  describe("a required JSON body no argument fills", () => {
+  describe("a required body no argument fills", () => {
     const updateUser = (
       requestBody: OpenApiRequestBody,
       openapi = "3.0.3",
@@ -776,6 +776,35 @@ describe("building the request", () => {
 
       expect(calls[0].headers.get("content-type")).toBe("application/json");
       expect(calls[0].body).toBe("{}");
+    });
+
+    // A form goes out empty the same way. Left out, it took its media type
+    // with it, so a server that reads the form it requires had none to read.
+    it.each([
+      ["3.0.3", { schema: { $ref: "#/components/schemas/UserUpdate" } }],
+      ["3.1.0", { schema: { $ref: "#/components/schemas/UserUpdate" } }],
+      ["3.0.3 with no schema", {}],
+    ])("is sent as an empty form (OpenAPI %s)", async (version, media) => {
+      const { calls, client } = await withRecordedCalls(
+        updateUser(
+          {
+            content: { "application/x-www-form-urlencoded": media },
+            required: true,
+          },
+          version.split(" ")[0],
+        ),
+      );
+
+      const sent = await client.callTool({
+        arguments: { id: "42" },
+        name: "updateUser",
+      });
+
+      expect(sent.isError).toBeFalsy();
+      expect(calls[0].headers.get("content-type")).toBe(
+        "application/x-www-form-urlencoded",
+      );
+      expect(calls[0].body).toBe("");
     });
 
     it("is left out when the operation does not require it", async () => {

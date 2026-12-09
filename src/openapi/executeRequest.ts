@@ -265,9 +265,12 @@ const buildBody = (
   const encoding = binding.bodyEncoding;
 
   // A JSON body the operation requires is sent as `{}` when no argument went
-  // into it: every property in it may be optional, but the body itself is
-  // not, and a server that requires one refuses a request that has none.
-  const sendEmpty = encoding?.kind === "json" && binding.bodyRequired;
+  // into it, and a form as an empty one: every property in it may be
+  // optional, but the body itself is not, and a server that requires one
+  // refuses a request that has none — or no media type to read it by.
+  const sendEmpty =
+    (encoding?.kind === "json" || encoding?.kind === "form") &&
+    binding.bodyRequired;
 
   if (!encoding || (Object.keys(values).length === 0 && !sendEmpty)) {
     return undefined;
