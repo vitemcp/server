@@ -294,6 +294,14 @@ export type Completion = {
   values: string[];
 };
 
+/**
+ * What a client sends with a completion request besides the value being
+ * completed: the values it has already chosen for the other arguments, by name.
+ */
+export type CompletionContext = {
+  arguments?: Record<string, string>;
+};
+
 export type Content =
   | AudioContent
   | ImageContent
@@ -428,7 +436,11 @@ export type Prompt<T extends ViteMCPAuth> = {
   arguments?: PromptArgument[];
   canAccess?: (auth: T | undefined) => boolean;
   /** Completes any argument. Per-argument `complete` wins over this. */
-  complete?: (name: string, value: string) => Promise<Completion>;
+  complete?: (
+    name: string,
+    value: string,
+    context?: CompletionContext,
+  ) => Promise<Completion>;
   description?: string;
   load: (
     args: Record<string, string>,
@@ -438,7 +450,10 @@ export type Prompt<T extends ViteMCPAuth> = {
 };
 
 export type PromptArgument = {
-  complete?: (value: string) => Promise<Completion>;
+  complete?: (
+    value: string,
+    context?: CompletionContext,
+  ) => Promise<Completion>;
   description?: string;
   /** Constrains the argument to a fixed set of values. */
   enum?: string[];
@@ -479,7 +494,11 @@ export type ResourceTemplate<T extends ViteMCPAuth> = {
   cache?: CacheHint;
   canAccess?: (auth: T | undefined) => boolean;
   /** Completes any template variable. Per-argument `complete` wins over this. */
-  complete?: (name: string, value: string) => Promise<Completion>;
+  complete?: (
+    name: string,
+    value: string,
+    context?: CompletionContext,
+  ) => Promise<Completion>;
   description?: string;
   load: (
     args: Record<string, string>,
@@ -491,7 +510,10 @@ export type ResourceTemplate<T extends ViteMCPAuth> = {
 };
 
 export type ResourceTemplateArgument = {
-  complete?: (value: string) => Promise<Completion>;
+  complete?: (
+    value: string,
+    context?: CompletionContext,
+  ) => Promise<Completion>;
   description?: string;
   name: string;
   required?: boolean;
@@ -1314,13 +1336,16 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       // name: on a plain object, asking to complete a variable called
       // `constructor` or `toString` found `Object.prototype`'s, called it, and
       // failed the request instead of answering with nothing.
-      const complete: Record<string, (value: string) => Promise<string[]>> =
-        Object.create(null);
+      const complete: Record<
+        string,
+        (value: string, context?: CompletionContext) => Promise<string[]>
+      > = Object.create(null);
       for (const arg of template.arguments ?? []) {
         const completer =
           arg.complete ??
           (template.complete
-            ? (value: string) => template.complete!(arg.name, value)
+            ? (value: string, context?: CompletionContext) =>
+                template.complete!(arg.name, value, context)
             : undefined);
 
         if (completer) {
@@ -2355,13 +2380,19 @@ const alreadyParsed = (schema: StandardSchemaV1): StandardSchemaV1 => ({
 
 /**
  * A completer as the SDK calls it: answered with the values alone, and what it
- * throws answered as `toProtocolError` says.
+ * throws answered as `toProtocolError` says. The request's `context` is passed
+ * on, so a completer can narrow to what the client already chose.
  */
 const toSdkCompleter =
-  (completer: (value: string) => Promise<Completion>) =>
-  async (value: string): Promise<string[]> => {
+  (
+    completer: (
+      value: string,
+      context?: CompletionContext,
+    ) => Promise<Completion>,
+  ) =>
+  async (value: string, context?: CompletionContext): Promise<string[]> => {
     try {
-      return (await completer(value)).values;
+      return (await completer(value, context)).values;
     } catch (error) {
       throw toProtocolError(error);
     }
@@ -2379,7 +2410,8 @@ const promptArgsSchema = <T extends ViteMCPAuth>(prompt: Prompt<T>) => {
     const explicitCompleter =
       arg.complete ??
       (prompt.complete
-        ? (value: string) => prompt.complete!(arg.name, value)
+        ? (value: string, context?: CompletionContext) =>
+            prompt.complete!(arg.name, value, context)
         : undefined);
 
     // An enum completes itself unless the author said otherwise. The spec's

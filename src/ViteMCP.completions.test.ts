@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { runWithTestServer } from "./testHarness.js";
-import { ViteMCP } from "./ViteMCP.js";
+import { type CompletionContext, ViteMCP } from "./ViteMCP.js";
 
 describe("ViteMCP Completions", () => {
   it("supports prompt completions", async () => {
@@ -306,5 +306,77 @@ describe("ViteMCP Completions", () => {
         server: countryPrompt(),
       });
     });
+  });
+
+  describe("the values a client already chose", () => {
+    /**
+     * A client sends the values it has resolved for the other arguments along
+     * with the one being completed, so a `repo` completer can narrow to the
+     * `owner` already picked. They never reached a completer.
+     */
+    const repos = async (value: string, context?: CompletionContext) => ({
+      values: [`${context?.arguments?.owner ?? "anyone"}/${value}`],
+    });
+
+    it.each([
+      ["a prompt argument's own completer", "prompt", true],
+      ["the prompt's completer", "prompt", false],
+      ["a template argument's own completer", "template", true],
+      ["the template's completer", "template", false],
+    ] as const)(
+      "reach %s, as context.arguments",
+      async (_completer, primitive, own) => {
+        const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+        const args = [
+          { name: "owner" },
+          { complete: own ? repos : undefined, name: "repo" },
+        ];
+        const complete = own
+          ? undefined
+          : async (name: string, value: string, context?: CompletionContext) =>
+              name === "repo" ? repos(value, context) : { values: [] };
+
+        if (primitive === "prompt") {
+          server.addPrompt({
+            arguments: args,
+            complete,
+            load: async () => "review",
+            name: "review",
+          });
+        } else {
+          server.addResourceTemplate({
+            arguments: args,
+            complete,
+            load: async () => ({ text: "review" }),
+            name: "review",
+            uriTemplate: "repo://{owner}/{repo}",
+          });
+        }
+
+        const request = {
+          argument: { name: "repo", value: "vi" },
+          ref:
+            primitive === "prompt"
+              ? { name: "review", type: "ref/prompt" as const }
+              : { type: "ref/resource" as const, uri: "repo://{owner}/{repo}" },
+        };
+
+        await runWithTestServer({
+          run: async ({ client }) => {
+            const chosen = await client.complete({
+              ...request,
+              context: { arguments: { owner: "acme" } },
+            });
+
+            expect(chosen.completion.values).toEqual(["acme/vi"]);
+
+            const none = await client.complete(request);
+
+            expect(none.completion.values).toEqual(["anyone/vi"]);
+          },
+          server,
+        });
+      },
+    );
   });
 });

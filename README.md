@@ -643,6 +643,8 @@ server.addResourceTemplate({
 });
 ```
 
+A completer also gets the values the client has already chosen for the other arguments, as `context.arguments`. An argument's `complete` takes `context` as its second parameter. A `complete(name, value, context)` on the template itself takes it as its third.
+
 ### Embedded Resources
 
 ViteMCP provides a convenient `embedded()` method that simplifies including resources in tool responses. This feature reduces code duplication and makes it easier to reference resources from within tools.
@@ -855,6 +857,8 @@ server.addPrompt({
   ],
 });
 ```
+
+A completer also gets the values the client has already chosen for the other arguments, as `context.arguments`. An argument's `complete` takes `context` as its second parameter, so a `city` completer can read `context?.arguments?.country`. A `complete(name, value, context)` on the prompt itself takes it as its third.
 
 #### Prompt argument auto-completion using `enum`
 
