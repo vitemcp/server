@@ -72,6 +72,31 @@ const signIn = async <T extends OAuthSession>(
   }
 };
 
+/**
+ * The upstream authorization URL a provider's proxy sends a new client on to.
+ * Expects `consentRequired: false` and https://client.example.com/* among the
+ * allowed redirect URIs.
+ */
+const upstreamAuthorizationUrl = async (
+  provider: Pick<AuthProvider, "getProxy">,
+): Promise<URL> => {
+  const proxy = provider.getProxy();
+  const client = await proxy.registerClient({
+    redirect_uris: ["https://client.example.com/callback"],
+  });
+  const authorization = await proxy.authorize({
+    client_id: client.client_id,
+    code_challenge: PKCEUtils.generatePair("S256").challenge,
+    code_challenge_method: "S256",
+    redirect_uri: "https://client.example.com/callback",
+    response_type: "code",
+  });
+
+  expect(authorization.status).toBe(302);
+
+  return new URL(authorization.headers.get("Location")!);
+};
+
 describe("OAuthProvider", () => {
   const baseConfig = {
     authorizationEndpoint: "https://auth.example.com/authorize",
@@ -332,6 +357,40 @@ describe("GoogleProvider", () => {
       "profile",
       "email",
     ]);
+  });
+
+  it("asks for offline access, without which Google issues no refresh token", async () => {
+    const provider = new GoogleProvider({
+      ...baseConfig,
+      allowedRedirectUriPatterns: ["https://client.example.com/*"],
+      consentRequired: false,
+    });
+
+    try {
+      const url = await upstreamAuthorizationUrl(provider);
+
+      expect(url.searchParams.get("access_type")).toBe("offline");
+    } finally {
+      provider.destroy();
+    }
+  });
+
+  it("lets extraAuthorizationParams turn offline access off and add to it", async () => {
+    const provider = new GoogleProvider({
+      ...baseConfig,
+      allowedRedirectUriPatterns: ["https://client.example.com/*"],
+      consentRequired: false,
+      extraAuthorizationParams: { access_type: "online", prompt: "consent" },
+    });
+
+    try {
+      const url = await upstreamAuthorizationUrl(provider);
+
+      expect(url.searchParams.get("access_type")).toBe("online");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+    } finally {
+      provider.destroy();
+    }
   });
 
   it("should allow custom scopes", () => {
@@ -624,6 +683,24 @@ describe("options forwarded to the proxy", () => {
       expect(metadata.codeChallengeMethodsSupported).toEqual(["S256", "plain"]);
 
       provider.destroy();
+    }
+  });
+
+  // The guide sends Google users to `extraAuthorizationParams` for a refresh
+  // token, which no provider passed on.
+  it("pass extraAuthorizationParams on to the upstream authorization request", async () => {
+    for (const provider of everyProvider({
+      allowedRedirectUriPatterns: ["https://client.example.com/*"],
+      consentRequired: false,
+      extraAuthorizationParams: { prompt: "select_account" },
+    })) {
+      try {
+        const url = await upstreamAuthorizationUrl(provider);
+
+        expect(url.searchParams.get("prompt")).toBe("select_account");
+      } finally {
+        provider.destroy();
+      }
     }
   });
 

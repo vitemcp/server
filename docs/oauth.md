@@ -207,7 +207,9 @@ Common scopes: `openid`, `profile`, `email`,
 `https://www.googleapis.com/auth/gmail.readonly`.
 
 Google only issues a `refresh_token` when the authorization request carries
-`access_type=offline` — see
+`access_type=offline`, so `GoogleProvider` sends it. Google sends the token at a
+user's first consent only: add `extraAuthorizationParams: { prompt: "consent" }`
+to get one at every sign-in, or `{ access_type: "online" }` to go without — see
 [Extra authorization parameters](#extra-authorization-parameters).
 
 ### GitHub
@@ -419,6 +421,9 @@ const authProxy = new OAuthProxy({
 Core parameters managed by the proxy (`client_id`, `redirect_uri`,
 `response_type`, `state`, `scope`, `code_challenge`, `code_challenge_method`)
 cannot be overridden — entries with those keys are ignored.
+
+The providers take `extraAuthorizationParams` too. `GoogleProvider` already
+sends `access_type=offline`; what you pass is merged over it.
 
 ### Redirect URI patterns
 
@@ -1080,8 +1085,10 @@ Switch to `DiskStore` or a shared backend.
 
 **Tokens expire immediately** — TTLs are in seconds, not milliseconds.
 
-**No `refresh_token` from Google** — add
-`extraAuthorizationParams: { access_type: "offline" }`.
+**No `refresh_token` from Google** — Google sends one only at a user's first
+consent. Add `extraAuthorizationParams: { prompt: "consent" }` to get one every
+time. A hand-built `OAuthProxy` needs `access_type: "offline"` as well, which
+`GoogleProvider` sends already.
 
 **`Cannot find module '@vitemcp/server/auth'`** — both
 `import { OAuthProxy } from "@vitemcp/server/auth"` and

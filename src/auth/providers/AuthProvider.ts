@@ -46,6 +46,14 @@ export interface AuthProviderConfig {
   consentRequired?: boolean;
   /** Encryption key for token storage (auto-generated if not provided, set to false to disable) */
   encryptionKey?: false | string;
+  /**
+   * Extra query parameters for the upstream authorization request, such as
+   * `prompt`. The ones the proxy sets itself (`client_id`, `redirect_uri`,
+   * `response_type`, `state`, `scope`, `code_challenge`,
+   * `code_challenge_method`) are ignored. `GoogleProvider` sends
+   * `access_type=offline` unless this says otherwise.
+   */
+  extraAuthorizationParams?: Record<string, string>;
   /** JWT signing key (auto-generated if not provided) */
   jwtSigningKey?: string;
   /** Scopes to request (defaults vary by provider) */

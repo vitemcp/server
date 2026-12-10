@@ -48,6 +48,7 @@ export class AzureProvider extends AuthProvider<AzureSession> {
       clientIdMetadata: this.config.clientIdMetadata,
       consentRequired: this.config.consentRequired ?? true,
       encryptionKey: this.config.encryptionKey,
+      extraAuthorizationParams: this.config.extraAuthorizationParams,
       jwtSigningKey: this.config.jwtSigningKey,
       scopes: this.config.scopes ?? this.getDefaultScopes(),
       tokenStorage: this.config.tokenStorage,

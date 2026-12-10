@@ -37,6 +37,13 @@ export class GoogleProvider extends AuthProvider<GoogleSession> {
       clientIdMetadata: this.config.clientIdMetadata,
       consentRequired: this.config.consentRequired ?? true,
       encryptionKey: this.config.encryptionKey,
+      // Google issues a refresh token only when asked for offline access.
+      // Without one the session ends with the upstream access token, an hour
+      // in, and cannot be renewed.
+      extraAuthorizationParams: {
+        access_type: "offline",
+        ...this.config.extraAuthorizationParams,
+      },
       jwtSigningKey: this.config.jwtSigningKey,
       scopes: this.config.scopes ?? this.getDefaultScopes(),
       tokenStorage: this.config.tokenStorage,
