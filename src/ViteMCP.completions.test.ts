@@ -157,6 +157,59 @@ describe("ViteMCP Completions", () => {
     });
   });
 
+  it("completes a template variable that arguments leave out with the template's completer", async () => {
+    // The template's `complete` answers for any variable, but was only called
+    // for those `arguments` lists, so a template listing none never used it.
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+    server.addResourceTemplate({
+      complete: async (name, value) => ({ values: [`${name}:${value}`] }),
+      load: async () => ({ text: "content" }),
+      name: "unlisted",
+      uriTemplate: "repo://{owner}/{repo}",
+    });
+    server.addResourceTemplate({
+      arguments: [
+        { complete: async () => ({ values: ["own"] }), name: "owner" },
+      ],
+      complete: async (name, value) => ({ values: [`${name}:${value}`] }),
+      load: async () => ({ text: "content" }),
+      name: "partly-listed",
+      uriTemplate: "repo2://{owner}/{repo}{?ref}",
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        const complete = async (uri: string, name: string) =>
+          (
+            await client.complete({
+              argument: { name, value: "a" },
+              ref: { type: "ref/resource", uri },
+            })
+          ).completion.values;
+
+        expect(await complete("repo://{owner}/{repo}", "owner")).toEqual([
+          "owner:a",
+        ]);
+        expect(await complete("repo://{owner}/{repo}", "repo")).toEqual([
+          "repo:a",
+        ]);
+        expect(await complete("repo2://{owner}/{repo}{?ref}", "owner")).toEqual(
+          ["own"],
+        );
+        expect(await complete("repo2://{owner}/{repo}{?ref}", "repo")).toEqual([
+          "repo:a",
+        ]);
+        expect(await complete("repo2://{owner}/{repo}{?ref}", "ref")).toEqual([
+          "ref:a",
+        ]);
+        // A name the template has no variable for is still answered with
+        // nothing, not handed to the completer.
+        expect(await complete("repo://{owner}/{repo}", "branch")).toEqual([]);
+      },
+      server,
+    });
+  });
+
   it("throws error for unknown prompt", async () => {
     await runWithTestServer({
       run: async ({ client }) => {

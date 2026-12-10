@@ -643,6 +643,8 @@ server.addResourceTemplate({
 });
 ```
 
+A `complete(name, value)` on the template itself completes every variable in `uriTemplate` that has no `complete` of its own, whether `arguments` lists it or not.
+
 A completer also gets the values the client has already chosen for the other arguments, as `context.arguments`. An argument's `complete` takes `context` as its second parameter. A `complete(name, value, context)` on the template itself takes it as its third.
 
 ### Embedded Resources

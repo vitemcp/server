@@ -1340,16 +1340,26 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         string,
         (value: string, context?: CompletionContext) => Promise<string[]>
       > = Object.create(null);
-      for (const arg of template.arguments ?? []) {
+      const listed = new Map(
+        (template.arguments ?? []).map((arg) => [arg.name, arg]),
+      );
+      // The template's own completer answers for every variable in it. Taken
+      // from `arguments` alone, it was never called for one they left out, nor
+      // at all for a template that lists none.
+      const variables = new Set([
+        ...listed.keys(),
+        ...new UriTemplate(template.uriTemplate).variableNames,
+      ]);
+      for (const name of variables) {
         const completer =
-          arg.complete ??
+          listed.get(name)?.complete ??
           (template.complete
             ? (value: string, context?: CompletionContext) =>
-                template.complete!(arg.name, value, context)
+                template.complete!(name, value, context)
             : undefined);
 
         if (completer) {
-          complete[arg.name] = toSdkCompleter(completer);
+          complete[name] = toSdkCompleter(completer);
         }
       }
 
