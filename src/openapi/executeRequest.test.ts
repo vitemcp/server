@@ -877,6 +877,140 @@ describe("building the request", () => {
     expect(calls).toHaveLength(1);
   });
 
+  // A body that names some keys and takes others besides. Its named keys were
+  // flattened into arguments of a tool that refuses any other, so the others
+  // were refused before anything was sent.
+  describe("a body that takes keys besides those it names", () => {
+    const label = {
+      additionalProperties: { type: "string" },
+      properties: { name: { type: "string" } },
+      required: ["name"],
+      type: "object",
+    };
+
+    it.each([
+      ["3.0.3", "inline", label],
+      ["3.1.0", "inline", label],
+      ["3.0.3", "referenced", { $ref: "#/components/schemas/Label" }],
+      ["3.1.0", "referenced", { $ref: "#/components/schemas/Label" }],
+    ])(
+      "is sent whole, its other keys too (OpenAPI %s, %s)",
+      async (openapi, _label, schema) => {
+        const { calls, client } = await withRecordedCalls({
+          components: { schemas: { Label: label } },
+          info: { title: "Labels", version: "1.0.0" },
+          openapi,
+          paths: {
+            "/labels": {
+              post: {
+                operationId: "createLabel",
+                requestBody: {
+                  content: { "application/json": { schema } },
+                  required: true,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+
+        const sent = await client.callTool({
+          arguments: { body: { color: "red", name: "bug" } },
+          name: "createLabel",
+        });
+
+        expect(sent.isError).toBeFalsy();
+        expect(JSON.parse(calls[0].body ?? "")).toEqual({
+          color: "red",
+          name: "bug",
+        });
+
+        // The named keys and the others are each held to their own schema.
+        for (const body of [{ color: 1, name: "bug" }, { color: "red" }]) {
+          const refused = await client.callTool({
+            arguments: { body },
+            name: "createLabel",
+          });
+
+          expect(refused.isError).toBe(true);
+        }
+
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it("is sent whole when it takes any other key", async () => {
+      const { calls, client } = await withRecordedCalls({
+        info: { title: "Notes", version: "1.0.0" },
+        openapi: "3.1.0",
+        paths: {
+          "/notes": {
+            post: {
+              operationId: "createNote",
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      additionalProperties: true,
+                      properties: { title: { type: "string" } },
+                      type: "object",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.test" }],
+      });
+
+      const sent = await client.callTool({
+        arguments: { body: { pinned: true, title: "Groceries" } },
+        name: "createNote",
+      });
+
+      expect(sent.isError).toBeFalsy();
+      expect(JSON.parse(calls[0].body ?? "")).toEqual({
+        pinned: true,
+        title: "Groceries",
+      });
+    });
+
+    it("is form-encoded whole when the document declares a form", async () => {
+      const { calls, client } = await withRecordedCalls({
+        info: { title: "Labels", version: "1.0.0" },
+        openapi: "3.0.3",
+        paths: {
+          "/labels": {
+            post: {
+              operationId: "createLabel",
+              requestBody: {
+                content: {
+                  "application/x-www-form-urlencoded": { schema: label },
+                },
+                required: true,
+              },
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.test" }],
+      });
+
+      const sent = await client.callTool({
+        arguments: { body: { color: "red", name: "bug" } },
+        name: "createLabel",
+      });
+
+      expect(sent.isError).toBeFalsy();
+      expect(calls[0].headers.get("content-type")).toBe(
+        "application/x-www-form-urlencoded",
+      );
+      expect(new URLSearchParams(calls[0].body)).toEqual(
+        new URLSearchParams({ color: "red", name: "bug" }),
+      );
+    });
+  });
+
   it("form-encodes a body the document declares as form-encoded", async () => {
     const { calls, client } = await withRecordedCalls({
       info: { title: "Auth", version: "1.0.0" },

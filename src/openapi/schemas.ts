@@ -224,7 +224,12 @@ const describeBody = (
     return { encoding, properties, required };
   }
 
-  const object = flattenObject(schema, normalizer.definitions);
+  // A body that takes keys besides those it names is not flattened either: its
+  // named keys became arguments of a tool that refuses any other, so the keys
+  // the caller chooses were refused before anything was sent.
+  const object = takesOtherKeys(schema, normalizer.definitions)
+    ? undefined
+    : flattenObject(schema, normalizer.definitions);
 
   // An object that declares no properties is not one without a body: it is a
   // dictionary, whose keys are the caller's to choose, or an object that must
@@ -245,9 +250,10 @@ const describeBody = (
     return { encoding, properties, required };
   }
 
-  // An array body, a dictionary, a scalar behind a `$ref`, or one that offers
-  // alternatives with `anyOf` or `oneOf`: there is nothing to flatten, so the
-  // whole body becomes one argument, validated against all of its schema.
+  // An array body, a dictionary, a scalar behind a `$ref`, one that offers
+  // alternatives with `anyOf` or `oneOf`, or one that takes keys besides those
+  // it names: there is nothing to flatten, so the whole body becomes one
+  // argument, validated against all of its schema.
   properties.set("body", { required, schema });
 
   return { encoding, properties, required, wholeBodyKey: "body" };
@@ -457,6 +463,41 @@ const flattenObject = (
   }
 
   return { properties, required };
+};
+
+/**
+ * Whether an object takes keys besides those it names: `additionalProperties`
+ * set to `true` or to a schema, on the schema itself or on the definition it
+ * refers to. Left out, it is read as no, since documents leave it out where
+ * they mean no such thing.
+ *
+ * Not looked for inside `allOf`, whose parts `flattenObject` merges: there an
+ * `additionalProperties` holds against every key the part does not name, the
+ * other parts' included, and kept whole the body would be held to that.
+ */
+const takesOtherKeys = (
+  schema: OpenApiSchema,
+  definitions: Record<string, OpenApiSchema>,
+  depth = 0,
+): boolean => {
+  const { additionalProperties } = schema;
+
+  if (
+    additionalProperties === true ||
+    (typeof additionalProperties === "object" && additionalProperties !== null)
+  ) {
+    return true;
+  }
+
+  const target =
+    additionalProperties === undefined &&
+    depth < 8 &&
+    typeof schema.$ref === "string" &&
+    schema.$ref.startsWith("#/$defs/")
+      ? definitions[schema.$ref.slice("#/$defs/".length)]
+      : undefined;
+
+  return target ? takesOtherKeys(target, definitions, depth + 1) : false;
 };
 
 const isNonEmptyArray = (value: unknown): value is unknown[] =>

@@ -710,6 +710,105 @@ describe("request bodies", () => {
     expect(binding.inputSchema.required).toEqual(["body"]);
   });
 
+  // Flattened, the keys a body names became arguments of a tool that refuses
+  // any other, so the keys it takes besides them could never be sent.
+  it.each([
+    ["a schema", { type: "string" }],
+    ["true", true],
+  ])(
+    "keeps a body whole that takes keys besides those it names, with additionalProperties %s",
+    (_label, additionalProperties) => {
+      const schema = {
+        additionalProperties,
+        properties: { name: { type: "string" } },
+        required: ["name"],
+        type: "object",
+      };
+      const [{ binding }] = bind({
+        openapi: "3.0.3",
+        paths: { "/labels": { put: { requestBody: jsonBody(schema) } } },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({ body: schema });
+      expect(binding.inputSchema.required).toEqual(["body"]);
+    },
+  );
+
+  it("keeps a body whole whose definition takes keys besides those it names", () => {
+    const label = {
+      additionalProperties: { type: "string" },
+      properties: { name: { type: "string" } },
+      type: "object",
+    };
+    const [{ binding }] = bind({
+      components: { schemas: { Label: label } },
+      openapi: "3.0.3",
+      paths: {
+        "/labels": {
+          put: {
+            requestBody: jsonBody({ $ref: "#/components/schemas/Label" }),
+          },
+        },
+      },
+    });
+
+    expect(binding.wholeBodyKey).toBe("body");
+    expect(binding.inputSchema.properties).toEqual({
+      body: { $ref: "#/$defs/Label" },
+    });
+    expect(binding.inputSchema.$defs).toEqual({ Label: label });
+  });
+
+  it.each([
+    ["leaves additionalProperties out", {}],
+    ["sets additionalProperties to false", { additionalProperties: false }],
+  ])("flattens a body that names its keys and %s", (_label, closed) => {
+    const [{ binding }] = bind({
+      openapi: "3.0.3",
+      paths: {
+        "/labels": {
+          put: {
+            requestBody: jsonBody({
+              ...closed,
+              properties: { name: { type: "string" } },
+              type: "object",
+            }),
+          },
+        },
+      },
+    });
+
+    expect(binding.wholeBodyKey).toBeUndefined();
+    expect(binding.inputSchema.properties).toEqual({
+      name: { type: "string" },
+    });
+  });
+
+  it("keeps a form body whole that takes keys besides those it names", () => {
+    const schema = {
+      additionalProperties: { type: "string" },
+      properties: { name: { type: "string" } },
+      type: "object",
+    };
+    const [{ binding }] = bind({
+      openapi: "3.0.3",
+      paths: {
+        "/labels": {
+          put: {
+            requestBody: {
+              content: { "application/x-www-form-urlencoded": { schema } },
+            },
+          },
+        },
+      },
+    });
+
+    expect(binding.wholeBodyKey).toBe("body");
+    expect(binding.bodyEncoding?.kind).toBe("form");
+    expect(binding.inputSchema.properties).toEqual({ body: schema });
+  });
+
   it("keeps an object that declares no keys whole, so it can still be sent", () => {
     const schema = {
       additionalProperties: false,
