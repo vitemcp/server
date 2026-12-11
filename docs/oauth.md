@@ -483,7 +483,9 @@ with nothing to refresh would otherwise have to sign in again every hour.
 `refreshTokenTtl` is the same fallback for refresh tokens. How long the
 upstream's lasts takes precedence — Keycloak sends it as `refresh_expires_in`,
 GitHub as `refresh_token_expires_in` — so the proxy refreshes for as long as the
-upstream does. Without either, a refresh token lasts 30 days.
+upstream does. Without either, a refresh token lasts 30 days. Keycloak's
+`refresh_expires_in: 0`, for an offline token, which has no set lifetime, counts
+as without.
 
 ### Consent
 

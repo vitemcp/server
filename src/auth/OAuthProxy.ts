@@ -2030,7 +2030,15 @@ export class OAuthProxy {
         access_token: z.string().min(1, "access_token cannot be empty"),
         expires_in: z.coerce.number().int().positive().optional(),
         id_token: z.string().optional(),
-        refresh_expires_in: z.coerce.number().int().positive().optional(),
+        // Keycloak sends 0 for an offline token, which lasts until it goes
+        // unused for the realm's idle timeout rather than for a set time. Read
+        // as no lifetime given, so `refreshTokenTtl` applies; refused, it
+        // failed every sign-in that asked for `offline_access`, and every
+        // refresh.
+        refresh_expires_in: z.preprocess(
+          (value) => (value === 0 || value === "0" ? undefined : value),
+          z.coerce.number().int().positive().optional(),
+        ),
         refresh_token: z.string().optional(),
         // How long the refresh token lasts, which RFC 6749 gives no name:
         // Keycloak sends `refresh_expires_in`, GitHub this. Read under the one

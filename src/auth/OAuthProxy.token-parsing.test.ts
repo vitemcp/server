@@ -246,6 +246,55 @@ describe("OAuthProxy - Token Response Parsing", () => {
       proxy.destroy();
     });
 
+    // Keycloak sends 0 for an offline token, which lasts until it goes unused
+    // for the realm's idle timeout rather than for a set time.
+    it.each([
+      [
+        "a JSON number",
+        JSON.stringify({ access_token: "x", refresh_expires_in: 0 }),
+        "application/json",
+      ],
+      [
+        "a JSON string",
+        JSON.stringify({ access_token: "x", refresh_expires_in: "0" }),
+        "application/json",
+      ],
+      [
+        "a form value",
+        "access_token=x&refresh_expires_in=0",
+        "application/x-www-form-urlencoded",
+      ],
+    ])(
+      "should read a refresh_expires_in of 0 as %s, as Keycloak sends for an offline token, as no lifetime given",
+      async (_label, body, contentType) => {
+        const proxy = new OAuthProxy(baseConfig);
+
+        const tokens = await (proxy as any).parseTokenResponse(
+          new Response(body, { headers: { "Content-Type": contentType } }),
+        );
+
+        expect(tokens.access_token).toBe("x");
+        expect(tokens.refresh_expires_in).toBeUndefined();
+
+        proxy.destroy();
+      },
+    );
+
+    it("should still refuse a negative refresh_expires_in", async () => {
+      const proxy = new OAuthProxy(baseConfig);
+
+      await expect(
+        (proxy as any).parseTokenResponse(
+          new Response(
+            JSON.stringify({ access_token: "x", refresh_expires_in: -1 }),
+            { headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+      ).rejects.toThrow();
+
+      proxy.destroy();
+    });
+
     it("should handle URL-encoded response without optional fields", async () => {
       const proxy = new OAuthProxy(baseConfig);
 
@@ -926,6 +975,93 @@ describe("OAuthProxy - Token Response Parsing", () => {
           "Upstream returned HTTP 502 Bad Gateway",
         );
       });
+    });
+  });
+
+  // Refused, Keycloak's `refresh_expires_in: 0` failed every sign-in that asked
+  // for `offline_access`, and every refresh of such a token.
+  describe("a Keycloak offline token, which has no lifetime of its own", () => {
+    const keycloakTokens = () =>
+      Response.json({
+        access_token: "upstream-access-token",
+        expires_in: 300,
+        refresh_expires_in: 0,
+        refresh_token: "upstream-offline-token",
+        scope: "openid offline_access",
+        token_type: "Bearer",
+      });
+
+    it("signs the client in, its refresh token lasting refreshTokenTtl", async () => {
+      const proxy = new OAuthProxy({ ...baseConfig, refreshTokenTtl: 86_400 });
+      const redirectUri = "http://localhost:3000/callback";
+      const dcr = await proxy.registerClient({ redirect_uris: [redirectUri] });
+      const pkce = PKCEUtils.generatePair("S256");
+      const authorization = await proxy.authorize({
+        client_id: dcr.client_id,
+        code_challenge: pkce.challenge,
+        code_challenge_method: "S256",
+        redirect_uri: redirectUri,
+        response_type: "code",
+      });
+      const state = new URL(
+        authorization.headers.get("Location")!,
+      ).searchParams.get("state")!;
+
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () => keycloakTokens();
+
+      try {
+        const callback = await proxy.handleCallback(
+          new Request(
+            `https://proxy.example.com/oauth/callback?code=upstream-code&state=${encodeURIComponent(state)}`,
+          ),
+        );
+        const tokens = await proxy.exchangeAuthorizationCode({
+          client_id: dcr.client_id,
+          client_secret: dcr.client_secret,
+          code: new URL(callback.headers.get("Location")!).searchParams.get(
+            "code",
+          )!,
+          code_verifier: pkce.verifier,
+          grant_type: "authorization_code",
+          redirect_uri: redirectUri,
+        });
+        const { exp, iat } = JSON.parse(
+          Buffer.from(
+            tokens.refresh_token!.split(".")[1],
+            "base64url",
+          ).toString(),
+        );
+
+        expect(exp - iat).toBe(86_400);
+      } finally {
+        globalThis.fetch = originalFetch;
+        proxy.destroy();
+      }
+    });
+
+    it.each([
+      ["token swap", true],
+      ["passthrough", false],
+    ])("refreshes it (%s)", async (_mode, enableTokenSwap) => {
+      const proxy = new OAuthProxy({ ...baseConfig, enableTokenSwap });
+      const request = await issueRefreshRequest(
+        proxy,
+        "upstream-offline-token",
+      );
+
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () => keycloakTokens();
+
+      try {
+        const tokens = await proxy.exchangeRefreshToken(request);
+
+        expect(tokens.access_token).toBeTruthy();
+        expect(tokens.refresh_token).toBeTruthy();
+      } finally {
+        globalThis.fetch = originalFetch;
+        proxy.destroy();
+      }
     });
   });
 });
