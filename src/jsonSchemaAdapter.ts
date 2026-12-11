@@ -34,6 +34,8 @@ interface AjvErrorObject {
   keyword: string;
   message?: string;
   params?: Record<string, unknown>;
+  /** The key a `propertyNames` rule was checking when it failed. */
+  propertyName?: string;
 }
 
 type AjvValidateFunction = {
@@ -238,6 +240,20 @@ function toIssue(error: AjvErrorObject): StandardSchemaV1.Issue {
 
   if (typeof unexpectedProperty === "string") {
     path.push(unexpectedProperty);
+  }
+
+  // So is a key `propertyNames` rejects, which told the caller one of its keys
+  // was wrong but not which one to rename. AJV names it on the errors saying
+  // which rule the name broke, and in the summary's `params`, which is all a
+  // rule behind a `$ref` leaves.
+  const rejectedName =
+    error.propertyName ??
+    (error.keyword === "propertyNames"
+      ? error.params?.propertyName
+      : undefined);
+
+  if (typeof rejectedName === "string") {
+    path.push(rejectedName);
   }
 
   return {

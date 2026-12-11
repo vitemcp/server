@@ -101,6 +101,47 @@ test.each([
   ]);
 });
 
+// A key `propertyNames` rejects is reported against its object too, so a caller
+// was told one of its keys was wrong, but not which one to rename.
+test("points a propertyNames issue at the rejected key", async () => {
+  const schema = jsonSchemaAdapter({
+    properties: {
+      contacts: {
+        items: { propertyNames: { pattern: "^[a-z]+$" }, type: "object" },
+        type: "array",
+      },
+    },
+    type: "object",
+  });
+
+  const result = await schema["~standard"].validate({
+    contacts: [{ "Label/primary~": "home", work: "x" }],
+  });
+
+  // The rule the name broke, then the summary that a name is invalid.
+  expect(result.issues?.map((issue) => issue.path)).toEqual([
+    ["contacts", 0, "Label/primary~"],
+    ["contacts", 0, "Label/primary~"],
+  ]);
+});
+
+// A rule AJV does not inline, one with a `$ref` beside rules of its own, leaves
+// the key off the errors it reports, so the summary, which names it, has to.
+test("points a propertyNames issue at the rejected key when the rule is out of line", async () => {
+  const schema = jsonSchemaAdapter({
+    $defs: {
+      Name: { $ref: "#/$defs/Short", minLength: 1 },
+      Short: { maxLength: 3 },
+    },
+    propertyNames: { $ref: "#/$defs/Name" },
+    type: "object",
+  });
+
+  const result = await schema["~standard"].validate({ toolong: 1 });
+
+  expect(result.issues?.map((issue) => issue.path)).toEqual([[], ["toolong"]]);
+});
+
 test("reports paths into nested objects and arrays", async () => {
   const schema = jsonSchemaAdapter({
     properties: {
