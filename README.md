@@ -1196,26 +1196,25 @@ For JWT token validation, you can use libraries like [`get-jwks`](https://github
 
 #### Passing Headers Through Context
 
-If you are exposing your MCP server via HTTP, you may wish to allow clients to supply sensitive keys via headers, which can then be passed along to APIs that your tools interact with, allowing each client to supply their own API keys. This can be done by capturing the HTTP headers in the `authenticate` section and storing them in the session to be referenced by the tools later.
+If you are exposing your MCP server via HTTP, you may wish to allow clients to supply sensitive keys via headers, which can then be passed along to APIs that your tools interact with, allowing each client to supply their own API keys. This can be done by capturing the HTTP headers in `authenticate`, whose result each tool receives as `context.auth`.
 
 ```ts
 import { ViteMCP } from "@vitemcp/server";
-import { IncomingHttpHeaders } from "http";
 
 // Define the session data type
-interface SessionData {
-  headers: IncomingHttpHeaders;
-  [key: string]: unknown; // Add index signature to satisfy Record<string, unknown>
-}
+type SessionData = {
+  headers: Record<string, string>;
+};
 
 // Create a server instance
-const server = new ViteMCP({
+const server = new ViteMCP<SessionData>({
   name: "My Server",
   version: "1.0.0",
-  authenticate: async (request: any): Promise<SessionData> => {
+  authenticate: async (request) => {
     // Authentication logic
     return {
-      headers: request.headers,
+      // `request` is a Fetch API `Request`, so its headers are a `Headers`.
+      headers: Object.fromEntries(request.headers),
     };
   },
 });
@@ -1224,15 +1223,11 @@ const server = new ViteMCP({
 server.addTool({
   name: "headerTool",
   description: "Reads HTTP headers from the request",
-  execute: async (args: any, context: any) => {
-    const session = context.session as SessionData;
-    const headers = session?.headers ?? {};
+  execute: async (args, context) => {
+    const headers = context.auth?.headers ?? {};
 
-    const getHeaderString = (header: string | string[] | undefined) =>
-      Array.isArray(header) ? header.join(", ") : (header ?? "N/A");
-
-    const userAgent = getHeaderString(headers["user-agent"]);
-    const authorization = getHeaderString(headers["authorization"]);
+    const userAgent = headers["user-agent"] ?? "N/A";
+    const authorization = headers["authorization"] ?? "N/A";
     return `User-Agent: ${userAgent}\nAuthorization: ${authorization}\nAll Headers: ${JSON.stringify(headers, null, 2)}`;
   },
 });
@@ -1293,16 +1288,17 @@ Tool result: {
       text: 'User-Agent: node\n' +
         'Authorization: Test 123\n' +
         'All Headers: {\n' +
-        '  "host": "localhost:8080",\n' +
-        '  "connection": "keep-alive",\n' +
-        '  "authorization": "Test 123",\n' +
-        '  "content-type": "application/json",\n' +
         '  "accept": "application/json, text/event-stream",\n' +
-        '  "accept-language": "*",\n' +
-        '  "sec-fetch-mode": "cors",\n' +
-        '  "user-agent": "node",\n' +
         '  "accept-encoding": "gzip, deflate",\n' +
-        '  "content-length": "163"\n' +
+        '  "accept-language": "*",\n' +
+        '  "authorization": "Test 123",\n' +
+        '  "connection": "keep-alive",\n' +
+        '  "content-length": "106",\n' +
+        '  "content-type": "application/json",\n' +
+        '  "host": "localhost:8080",\n' +
+        '  "mcp-protocol-version": "2025-11-25",\n' +
+        '  "sec-fetch-mode": "cors",\n' +
+        '  "user-agent": "node"\n' +
         '}'
     }
   ]
