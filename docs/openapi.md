@@ -181,12 +181,15 @@ top level or in an `allOf` branch: a flat argument list cannot say which
 combination of them a call has to meet, so the whole body is one argument,
 validated against its entire schema.
 
-So does a body that names properties and takes others besides, with
+So does a body that names properties and takes others besides: with
 `additionalProperties` set to `true` or to a schema, on the body or on the
-definition its `$ref` names: flat, its properties would be the only keys a call
+definition its `$ref` names, or with `patternProperties`, on the body, its
+`$ref` or an `allOf` branch. Flat, its properties would be the only keys a call
 could send. Call it with `{ body: { … } }`, the named properties and the others
-together. A body that leaves `additionalProperties` out, or sets it to `false`,
-is flattened as before.
+together: `{ body: { name: "lamp", "x-stock": 5 } }` for a body that names
+`name` and takes an integer for each key matching `^x-`. A body that declares no
+`patternProperties`, and leaves `additionalProperties` out or sets it to
+`false`, is flattened as before.
 
 A JSON body the operation marks `required` is sent as `{}` when no argument
 fills it: one whose properties are all optional, called with only a path

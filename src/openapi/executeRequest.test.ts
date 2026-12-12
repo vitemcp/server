@@ -1009,6 +1009,79 @@ describe("building the request", () => {
         new URLSearchParams({ color: "red", name: "bug" }),
       );
     });
+
+    const widget = {
+      patternProperties: { "^x-": { type: "integer" } },
+      properties: { name: { type: "string" } },
+      required: ["name"],
+    };
+
+    it.each([
+      ["inline", { ...widget, type: "object" }, true],
+      ["referenced", { $ref: "#/components/schemas/Widget" }, true],
+      ["nullable", { ...widget, type: ["object", "null"] }, true],
+      ["untyped", widget, true],
+      [
+        "closed to any other key",
+        { ...widget, additionalProperties: false, type: "object" },
+        false,
+      ],
+    ])(
+      "is sent whole when patternProperties takes them (%s)",
+      async (_label, schema, takesUnmatched) => {
+        const { calls, client } = await withRecordedCalls({
+          components: { schemas: { Widget: { ...widget, type: "object" } } },
+          info: { title: "Widgets", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/widgets": {
+              post: {
+                operationId: "createWidget",
+                requestBody: {
+                  content: { "application/json": { schema } },
+                  required: true,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+
+        const sent = await client.callTool({
+          arguments: { body: { name: "lamp", "x-stock": 5 } },
+          name: "createWidget",
+        });
+
+        expect(sent.isError).toBeFalsy();
+        expect(JSON.parse(calls[0].body ?? "")).toEqual({
+          name: "lamp",
+          "x-stock": 5,
+        });
+
+        // A key a pattern takes is held to the pattern's schema, and a named
+        // one to its own.
+        for (const body of [
+          { name: "lamp", "x-stock": "five" },
+          { "x-stock": 5 },
+        ]) {
+          const refused = await client.callTool({
+            arguments: { body },
+            name: "createWidget",
+          });
+
+          expect(refused.isError).toBe(true);
+        }
+
+        // A key neither takes is the document's to allow or refuse.
+        const unmatched = await client.callTool({
+          arguments: { body: { name: "lamp", other: 5 } },
+          name: "createWidget",
+        });
+
+        expect(Boolean(unmatched.isError)).toBe(!takesUnmatched);
+        expect(calls).toHaveLength(takesUnmatched ? 2 : 1);
+      },
+    );
   });
 
   it("form-encodes a body the document declares as form-encoded", async () => {

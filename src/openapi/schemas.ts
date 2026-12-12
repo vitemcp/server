@@ -396,6 +396,11 @@ const describeParameter = (
  * them a call has to meet. Flattened from its own properties, such a body was
  * sent without the fields its branches require, while a call that supplied
  * them was refused; whole, it is validated against all of it.
+ *
+ * Nor is one carrying `patternProperties`, wherever it is merged from. The
+ * keys a pattern takes are named by no property, so they had no argument to go
+ * in, and the tool, which refuses any key it does not list, refused every call
+ * that sent one.
  */
 const flattenObject = (
   schema: OpenApiSchema | undefined,
@@ -408,7 +413,9 @@ const flattenObject = (
     !schema ||
     depth > 8 ||
     isNonEmptyArray(schema.anyOf) ||
-    isNonEmptyArray(schema.oneOf)
+    isNonEmptyArray(schema.oneOf) ||
+    (isPropertyMap(schema.patternProperties) &&
+      Object.keys(schema.patternProperties).length > 0)
   ) {
     return undefined;
   }
@@ -474,6 +481,10 @@ const flattenObject = (
  * Not looked for inside `allOf`, whose parts `flattenObject` merges: there an
  * `additionalProperties` holds against every key the part does not name, the
  * other parts' included, and kept whole the body would be held to that.
+ *
+ * `patternProperties` is `flattenObject`'s to find, `allOf` parts included: a
+ * pattern holds only the keys that match it, not every key the part leaves
+ * unnamed, so a body kept whole for one is held to what its document meant.
  */
 const takesOtherKeys = (
   schema: OpenApiSchema,

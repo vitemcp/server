@@ -763,6 +763,7 @@ describe("request bodies", () => {
   it.each([
     ["leaves additionalProperties out", {}],
     ["sets additionalProperties to false", { additionalProperties: false }],
+    ["gives patternProperties no pattern", { patternProperties: {} }],
   ])("flattens a body that names its keys and %s", (_label, closed) => {
     const [{ binding }] = bind({
       openapi: "3.0.3",
@@ -807,6 +808,55 @@ describe("request bodies", () => {
     expect(binding.wholeBodyKey).toBe("body");
     expect(binding.bodyEncoding?.kind).toBe("form");
     expect(binding.inputSchema.properties).toEqual({ body: schema });
+  });
+
+  // Flattened, the keys its patterns take had no argument to go in, and the
+  // tool, which refuses any key it does not list, refused every call that sent
+  // one.
+  describe("a body that takes keys by pattern", () => {
+    const widget = {
+      patternProperties: { "^x-": { type: "integer" } },
+      properties: { name: { type: "string" } },
+      required: ["name"],
+      type: "object",
+    };
+
+    it.each([
+      ["on the body", widget],
+      [
+        "beside additionalProperties: false",
+        { ...widget, additionalProperties: false },
+      ],
+      ["in an allOf branch", { allOf: [widget] }],
+    ])("is kept whole when the pattern is %s", (_label, schema) => {
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: { "/widgets": { post: { requestBody: jsonBody(schema) } } },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({ body: schema });
+    });
+
+    it("is kept whole when the pattern is on the definition its $ref names", () => {
+      const [{ binding }] = bind({
+        components: { schemas: { Widget: widget } },
+        openapi: "3.1.0",
+        paths: {
+          "/widgets": {
+            post: {
+              requestBody: jsonBody({ $ref: "#/components/schemas/Widget" }),
+            },
+          },
+        },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({
+        body: { $ref: "#/$defs/Widget" },
+      });
+      expect(binding.inputSchema.$defs).toEqual({ Widget: widget });
+    });
   });
 
   it("keeps an object that declares no keys whole, so it can still be sent", () => {
