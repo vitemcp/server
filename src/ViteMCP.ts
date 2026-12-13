@@ -1293,10 +1293,10 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         // schema; one that does not is called with the request context alone.
         // Registering `call` as it stands would take that context for `args`
         // and leave the tool without one: no progress, no logs, no request id
-        // and a `signal` that never fires.
-        (schemas.inputSchema
-          ? call
-          : (ctx: unknown) => call(undefined, ctx)) as never,
+        // and a `signal` that never fires. Its arguments are the empty object,
+        // as a prompt's or a resource template's are when there are none:
+        // handed `undefined`, a tool that read them as an object threw.
+        (schemas.inputSchema ? call : (ctx: unknown) => call({}, ctx)) as never,
       );
     }
 

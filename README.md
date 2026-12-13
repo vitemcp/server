@@ -316,6 +316,8 @@ When creating tools that don't require parameters, you have two options:
    });
    ```
 
+Either way, `execute` is handed `{}` as its arguments.
+
 > [!NOTE]
 >
 > Both approaches are fully compatible with all MCP clients, including Cursor. ViteMCP automatically generates the proper schema in both cases.

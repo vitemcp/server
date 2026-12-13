@@ -17,7 +17,10 @@ import { ViteMCP } from "./ViteMCP.js";
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
 
 describe("a tool without parameters", () => {
-  it("is handed no arguments, not the SDK's request context", async () => {
+  // Handed `undefined` instead, it could not read its arguments the way a tool
+  // with parameters, a prompt or a resource template reads theirs: as an
+  // object, empty when the client sends none.
+  it("is handed an empty argument object, not the SDK's request context", async () => {
     const received: unknown[] = [];
     const server = new ViteMCP({ name: "Test", version: "1.0.0" });
 
@@ -34,11 +37,13 @@ describe("a tool without parameters", () => {
         await client.callTool({ arguments: {}, name: "status" });
         // A client may leave `arguments` out altogether for such a tool.
         await client.callTool({ name: "status" });
+        // Any it sends are not the tool's: it declares none.
+        await client.callTool({ arguments: { extra: 1 }, name: "status" });
       },
       server,
     });
 
-    expect(received).toEqual([undefined, undefined]);
+    expect(received).toEqual([{}, {}, {}]);
   });
 
   it("gets a context bound to its request", async () => {
