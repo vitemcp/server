@@ -859,6 +859,61 @@ describe("request bodies", () => {
     });
   });
 
+  // Flattened, a key only the rule names was refused, and a body that broke the
+  // rule was sent.
+  describe("a body with a rule that depends on what it holds", () => {
+    const payment = {
+      properties: { card: { type: "string" }, name: { type: "string" } },
+      required: ["name"],
+      type: "object",
+    };
+    const cvc = { properties: { cvc: { type: "string" } }, required: ["cvc"] };
+
+    it.each([
+      ["an if", { ...payment, if: { required: ["card"] }, then: cvc }],
+      ["dependentSchemas", { ...payment, dependentSchemas: { card: cvc } }],
+      [
+        "a draft-07 dependencies schema",
+        { ...payment, dependencies: { card: cvc } },
+      ],
+      [
+        "an if in an allOf branch",
+        { allOf: [{ ...payment, if: { required: ["card"] }, then: cvc }] },
+      ],
+    ])("is kept whole when it has %s", (_label, schema) => {
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: { "/payments": { post: { requestBody: jsonBody(schema) } } },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({ body: schema });
+    });
+
+    it.each([
+      [
+        "draft-07 dependencies that only list names",
+        { dependencies: { card: ["name"] } },
+      ],
+      ["an empty dependentSchemas", { dependentSchemas: {} }],
+    ])("is flattened when it has %s", (_label, rules) => {
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: {
+          "/payments": {
+            post: { requestBody: jsonBody({ ...payment, ...rules }) },
+          },
+        },
+      });
+
+      expect(binding.wholeBodyKey).toBeUndefined();
+      expect(Object.keys(binding.inputSchema.properties ?? {})).toEqual([
+        "card",
+        "name",
+      ]);
+    });
+  });
+
   it("keeps an object that declares no keys whole, so it can still be sent", () => {
     const schema = {
       additionalProperties: false,

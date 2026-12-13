@@ -1084,6 +1084,69 @@ describe("building the request", () => {
     );
   });
 
+  describe("a body with a rule that depends on what it holds", () => {
+    const payment = {
+      properties: { card: { type: "string" }, name: { type: "string" } },
+      required: ["name"],
+      type: "object",
+    };
+    const cvc = { properties: { cvc: { type: "string" } }, required: ["cvc"] };
+
+    it.each([
+      ["an if", { ...payment, if: { required: ["card"] }, then: cvc }],
+      ["dependentSchemas", { ...payment, dependentSchemas: { card: cvc } }],
+      [
+        "a draft-07 dependencies schema",
+        { ...payment, dependencies: { card: cvc } },
+      ],
+      ["a $ref to dependentSchemas", { $ref: "#/components/schemas/Payment" }],
+    ])("is sent whole and held to it, with %s", async (_label, schema) => {
+      const { calls, client } = await withRecordedCalls({
+        components: {
+          schemas: { Payment: { ...payment, dependentSchemas: { card: cvc } } },
+        },
+        info: { title: "Payments", version: "1.0.0" },
+        openapi: "3.1.0",
+        paths: {
+          "/payments": {
+            post: {
+              operationId: "createPayment",
+              requestBody: {
+                content: { "application/json": { schema } },
+                required: true,
+              },
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.test" }],
+      });
+
+      const bodies = [
+        { card: "4242", cvc: "123", name: "lamp" },
+        { name: "lamp" },
+      ];
+
+      for (const [index, body] of bodies.entries()) {
+        const sent = await client.callTool({
+          arguments: { body },
+          name: "createPayment",
+        });
+
+        expect(sent.isError).toBeFalsy();
+        expect(JSON.parse(calls[index]?.body ?? "")).toEqual(body);
+      }
+
+      // The rule asks for a cvc once there is a card.
+      const refused = await client.callTool({
+        arguments: { body: { card: "4242", name: "lamp" } },
+        name: "createPayment",
+      });
+
+      expect(refused.isError).toBe(true);
+      expect(calls).toHaveLength(bodies.length);
+    });
+  });
+
   it("form-encodes a body the document declares as form-encoded", async () => {
     const { calls, client } = await withRecordedCalls({
       info: { title: "Auth", version: "1.0.0" },

@@ -397,10 +397,10 @@ const describeParameter = (
  * sent without the fields its branches require, while a call that supplied
  * them was refused; whole, it is validated against all of it.
  *
- * Nor is one carrying `patternProperties`, wherever it is merged from. The
- * keys a pattern takes are named by no property, so they had no argument to go
- * in, and the tool, which refuses any key it does not list, refused every call
- * that sent one.
+ * Nor is one that declares keys outside `properties` (see
+ * `declaresKeysElsewhere`), wherever it is merged from. Those keys had no
+ * argument to go in, and the tool, which refuses any key it does not list,
+ * refused every call that sent one.
  */
 const flattenObject = (
   schema: OpenApiSchema | undefined,
@@ -414,8 +414,7 @@ const flattenObject = (
     depth > 8 ||
     isNonEmptyArray(schema.anyOf) ||
     isNonEmptyArray(schema.oneOf) ||
-    (isPropertyMap(schema.patternProperties) &&
-      Object.keys(schema.patternProperties).length > 0)
+    declaresKeysElsewhere(schema)
   ) {
     return undefined;
   }
@@ -482,9 +481,10 @@ const flattenObject = (
  * `additionalProperties` holds against every key the part does not name, the
  * other parts' included, and kept whole the body would be held to that.
  *
- * `patternProperties` is `flattenObject`'s to find, `allOf` parts included: a
- * pattern holds only the keys that match it, not every key the part leaves
- * unnamed, so a body kept whole for one is held to what its document meant.
+ * Keys declared by pattern or under a condition are `flattenObject`'s to find
+ * (see `declaresKeysElsewhere`), `allOf` parts included: such a rule holds only
+ * the keys it declares, not every key the part leaves unnamed, so a body kept
+ * whole for one is held to what its document meant.
  */
 const takesOtherKeys = (
   schema: OpenApiSchema,
@@ -509,6 +509,29 @@ const takesOtherKeys = (
       : undefined;
 
   return target ? takesOtherKeys(target, definitions, depth + 1) : false;
+};
+
+/**
+ * Whether a schema declares keys outside `properties`, which a flat argument
+ * list has no place for: by pattern, in `patternProperties`, or under a
+ * condition — in `then` or `else` beside an `if`, or in the schema a key brings
+ * with it, under `dependentSchemas` or a draft-07 `dependencies` entry that is
+ * not a list of names. A condition that only requires keys the object names
+ * counts as well: kept whole, the body is still held to it.
+ */
+const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
+  const dependencies = isPropertyMap(schema.dependencies)
+    ? Object.values(schema.dependencies)
+    : [];
+
+  return (
+    (isPropertyMap(schema.patternProperties) &&
+      Object.keys(schema.patternProperties).length > 0) ||
+    schema.if !== undefined ||
+    (isPropertyMap(schema.dependentSchemas) &&
+      Object.keys(schema.dependentSchemas).length > 0) ||
+    dependencies.some((entry) => !Array.isArray(entry))
+  );
 };
 
 const isNonEmptyArray = (value: unknown): value is unknown[] =>

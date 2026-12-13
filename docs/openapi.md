@@ -187,9 +187,14 @@ definition its `$ref` names, or with `patternProperties`, on the body, its
 `$ref` or an `allOf` branch. Flat, its properties would be the only keys a call
 could send. Call it with `{ body: { … } }`, the named properties and the others
 together: `{ body: { name: "lamp", "x-stock": 5 } }` for a body that names
-`name` and takes an integer for each key matching `^x-`. A body that declares no
-`patternProperties`, and leaves `additionalProperties` out or sets it to
-`false`, is flattened as before.
+`name` and takes an integer for each key matching `^x-`.
+
+So does a body with a rule that depends on what it holds: an `if` with its
+`then` or `else`, `dependentSchemas`, or a draft-07 `dependencies` entry that is
+a schema rather than a list of names, on the body, its `$ref` or an `allOf`
+branch. Flat, a key only the rule names was refused, and a body that broke the
+rule was sent. A body with none of these and no `patternProperties`, that leaves
+`additionalProperties` out or sets it to `false`, is flattened as before.
 
 A JSON body the operation marks `required` is sent as `{}` when no argument
 fills it: one whose properties are all optional, called with only a path
