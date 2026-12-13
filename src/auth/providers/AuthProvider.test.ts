@@ -842,7 +842,7 @@ describe("session claims", () => {
   };
 
   /** An upstream JWT carrying `claims`. Passthrough decodes it unverified. */
-  const upstreamJwt = (claims: Record<string, unknown>): string =>
+  const upstreamJwt = (claims: unknown): string =>
     [{ alg: "RS256", typ: "JWT" }, claims]
       .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
       .concat("signature")
@@ -884,4 +884,29 @@ describe("session claims", () => {
       provider.destroy();
     }
   });
+
+  // A JWT's claims are a JSON object (RFC 7519 §7.2). An array or a string in
+  // its place was read as one claim per index, "0", "1" and on, which the
+  // proxy then put in the token it issued.
+  it.each([
+    ["an array", ["a", "b"]],
+    ["a string", "text"],
+  ])(
+    "leaves them unset for an upstream JWT whose payload is %s",
+    async (_label, payload) => {
+      const provider = new OAuthProvider(config);
+
+      try {
+        const session = await signIn(provider, {
+          access_token: upstreamJwt(payload),
+          token_type: "Bearer",
+        });
+
+        expect(session).toBeDefined();
+        expect(session).not.toHaveProperty("claims");
+      } finally {
+        provider.destroy();
+      }
+    },
+  );
 });

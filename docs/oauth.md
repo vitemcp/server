@@ -683,7 +683,7 @@ const authProxy = new OAuthProxy({
 Access-token claims take precedence; non-overlapping ID-token claims are merged
 in. Standard JWT claims (`aud`, `iss`, `exp`, `iat`, `nbf`, `jti`, `client_id`)
 are never copied. Only JWT-format tokens are inspected — opaque tokens are
-skipped silently.
+skipped silently, as is a JWT whose payload is not a JSON object.
 
 A provider's session carries them as `claims`, left unset when there are none.
 Driving the proxy directly, `authProxy.loadAccessToken(token)` returns them
