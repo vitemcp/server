@@ -590,7 +590,9 @@ export type ServerOptions<T extends ViteMCPAuth> = {
  *
  * Returning this is how a tool states outright that an object is its structured
  * result, for the cases where the shape alone cannot say so — a payload whose
- * own `content` field is an array reads as a list of content blocks otherwise.
+ * own `content` field is an array reads as a list of content blocks otherwise,
+ * unless the tool declared an output schema and the payload has neither
+ * `structuredContent` nor `isError: true`.
  * ViteMCP writes the JSON text fallback, exactly as it does for a plain
  * structured return.
  */
@@ -2510,8 +2512,8 @@ const isStructuredResult = (
  * is a guess: a structured payload is an arbitrary object and can carry the
  * same keys the shorthands are recognized by. An output schema narrows that
  * guess — a tool that declared one returns its structured payload directly —
- * and `structuredContent` settles what remains, since the one genuinely
- * ambiguous shape cannot be resolved by inspection at all.
+ * and `structuredContent` settles what remains, which inspection cannot
+ * resolve at all.
  *
  * `parse` is the tool's output schema, when it declared one (see
  * `parseStructuredContent`). A success's structured content goes out as the
@@ -2537,11 +2539,23 @@ const normalizeToolResult = async (
     // with a full result's structured content parsed. Its content blocks are
     // the tool's own, and stay as written.
     //
-    // A structured payload with its own array-valued `content` field is
-    // indistinguishable from content blocks here, and loses: inspecting the
-    // elements would only move the guess, and an empty array carries nothing to
-    // inspect. Such a tool returns `{ structuredContent }` instead.
-    if (value.resultType === "input_required" || Array.isArray(value.content)) {
+    // A structured payload with its own array-valued `content` field looks just
+    // like one, and inspecting the elements would only move the guess: an empty
+    // array carries nothing to inspect. An output schema settles it, as it does
+    // for the shorthand below. It makes `structuredContent` mandatory on a
+    // success, so a result with neither that nor `isError` could only be
+    // refused, and is the payload. Beside either, or with no output schema, the
+    // array is content blocks, and such a payload returns `{ structuredContent }`
+    // instead.
+    const refusedAsResult =
+      parse !== undefined &&
+      !value.isError &&
+      value.structuredContent === undefined;
+
+    if (
+      value.resultType === "input_required" ||
+      (Array.isArray(value.content) && !refusedAsResult)
+    ) {
       return parse &&
         value.resultType !== "input_required" &&
         !value.isError &&

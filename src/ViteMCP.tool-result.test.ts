@@ -289,32 +289,80 @@ test("ignores an inherited structuredContent", async () => {
   expect(result.structuredContent).toEqual({});
 });
 
+// A declared output schema makes `structuredContent` mandatory on a success, so
+// a `content` list returned without it, or `isError`, could only be refused as
+// a result: it is the payload's own field (fastmcp#668).
+test.each([
+  ["empty", { content: [] }],
+  ["not empty", { content: ["para one", "para two"], title: "Doc" }],
+])(
+  "returns structuredContent for a payload whose own `content` list is %s",
+  async (_, payload) => {
+    const result = await callTool({
+      execute: () => payload,
+      outputSchema: z.object({
+        content: z.array(z.string()),
+        title: z.string().optional(),
+      }),
+    });
+
+    expect(result.structuredContent).toEqual(payload);
+    expect(result.content).toEqual([
+      { text: JSON.stringify(payload), type: "text" },
+    ]);
+    expect(result.isError).toBeUndefined();
+  },
+);
+
+test.each([
+  ["with content blocks", [{ text: "warehouse offline", type: "text" }]],
+  ["with no content", []],
+])(
+  "keeps a tool's own error result %s, given an outputSchema",
+  async (_, content) => {
+    const result = await callTool({
+      execute: () => ({ content, isError: true }),
+      outputSchema: z.object({ warehouse_a: z.number() }),
+    });
+
+    expect(result.content).toEqual(content);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+  },
+);
+
+// Read as the payload, for the same reason: as a result they could only be
+// refused. The schema's own report says what the payload lacks.
+test("reports content blocks without structuredContent as the schema refuses them", async () => {
+  const result = await callTool({
+    execute: () => ({ content: [{ text: "rendered", type: "text" }] }),
+    outputSchema: z.object({ temperature: z.number() }),
+  });
+
+  expect(result.content).toEqual([
+    {
+      text: "Output validation error: Invalid structured content for tool t: temperature: Invalid input: expected number, received undefined",
+      type: "text",
+    },
+  ]);
+  expect(result.isError).toBe(true);
+  expect(result.structuredContent).toBeUndefined();
+});
+
 test("resolves an array-valued `content` payload via structuredContent", async () => {
   const payload = { content: ["para one", "para two"], title: "Doc" };
 
-  // Returned bare, the array reads as content blocks — the ambiguity that
-  // cannot be settled by inspection, and the reason for the escape hatch.
-  const guessed = await callTool({
-    execute: () => payload,
-    outputSchema: z.object({
-      content: z.array(z.string()),
-      title: z.string(),
-    }),
-  });
-
-  expect(guessed.isError).toBe(true);
-  expect(guessed.structuredContent).toBeUndefined();
-
-  const stated = await callTool({
+  // With no output schema to settle it, the array returned bare reads as
+  // content blocks: the ambiguity the wrapper is for.
+  const result = await callTool({
     execute: () => ({ structuredContent: payload }),
-    outputSchema: z.object({
-      content: z.array(z.string()),
-      title: z.string(),
-    }),
   });
 
-  expect(stated.structuredContent).toEqual(payload);
-  expect(stated.isError).toBeUndefined();
+  expect(result.structuredContent).toEqual(payload);
+  expect(result.content).toEqual([
+    { text: JSON.stringify(payload), type: "text" },
+  ]);
+  expect(result.isError).toBeUndefined();
 });
 
 test("returns empty content for a void tool", async () => {

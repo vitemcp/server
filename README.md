@@ -390,13 +390,10 @@ ViteMCP tells a structured payload apart from MCP content blocks by shape, so a 
 server.addTool({
   name: "get-document",
   parameters: z.object({ id: z.string() }),
-  outputSchema: z.object({
-    title: z.string(),
-    content: z.array(z.string()),
-  }),
   execute: async ({ id }) => {
     const doc = await getDocument(id);
 
+    // Returned bare, `content` would be read as a list of content blocks.
     return {
       structuredContent: { title: doc.title, content: doc.paragraphs },
     };
@@ -405,6 +402,8 @@ server.addTool({
 ```
 
 Three payload shapes need it: an array-valued `content` field (as above), a `resultType` of `"input_required"`, and a lone `structuredContent` field of your own. Everything else is inferred correctly — including a payload that has a `structuredContent` field among others. In particular a top-level `type` field is safe — including `type: "text"` and the other content-block kinds — because a declared `outputSchema` turns off the single-content-block shorthand.
+
+A declared `outputSchema` makes an array-valued `content` field safe as well, unless `structuredContent` or `isError: true` comes with it: a result without `structuredContent` would be refused, so ViteMCP reads it as the payload. `{ content: [] }` is then a payload whose list is empty, not a result with no content.
 
 The wrapper must stand alone: `{ structuredContent }`, optionally with `isError` or `_meta`. An object carrying anything else is read as a payload in its own right, so keys `execute` meant to keep never reach the client.
 
