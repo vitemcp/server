@@ -744,6 +744,73 @@ describe("building the request", () => {
     expect(calls[0].headers.get("cookie")).toBe("prefs=dark");
   });
 
+  // A cookie is in `form` style unless the document says otherwise, whose
+  // `explode` defaults to true. Serialized as a header was, every array and
+  // object went as one cookie, the commas between its items escaped with any
+  // inside them, and an empty one went as `color=` (fastmcp#681).
+  it.each<[string, Record<string, unknown>, unknown, null | string]>([
+    ["an array", {}, ["blue", "x,y"], "color=blue; color=x%2Cy"],
+    [
+      "an array with explode: false",
+      { explode: false },
+      ["blue", "x,y"],
+      "color=blue,x%2Cy",
+    ],
+    ["an object", {}, { G: 200, R: 100 }, "G=200; R=100"],
+    [
+      "an object with explode: false",
+      { explode: false },
+      { G: 200, R: 100 },
+      "color=G,200,R,100",
+    ],
+    ["an object whose key holds =", {}, { "a=b": 1 }, "a%3Db=1"],
+    [
+      "an array in OpenAPI 3.2's cookie style",
+      { style: "cookie" },
+      ["blue", "black"],
+      "color=blue; color=black",
+    ],
+    ["an empty array", {}, [], null],
+    ["an empty object", {}, {}, null],
+  ])(
+    "sends %s as the cookies its style says",
+    async (_, serialization, color, expected) => {
+      const { calls, client } = await withRecordedCalls({
+        info: { title: "Paint", version: "1.0.0" },
+        openapi: "3.1.0",
+        paths: {
+          "/paint": {
+            get: {
+              operationId: "paint",
+              parameters: [
+                {
+                  in: "cookie",
+                  name: "color",
+                  schema: Array.isArray(color)
+                    ? { items: { type: "string" }, type: "array" }
+                    : {
+                        additionalProperties: { type: "integer" },
+                        type: "object",
+                      },
+                  ...serialization,
+                },
+              ],
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.test" }],
+      });
+
+      const result = await client.callTool({
+        arguments: { color },
+        name: "paint",
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(calls[0].headers.get("cookie")).toBe(expected);
+    },
+  );
+
   it("delivers every argument when a suffixed name was already taken", async () => {
     // `id__query` is the document's own query parameter and `id__path` its own
     // body property, so the suffixes for the colliding `id`s move aside. Had

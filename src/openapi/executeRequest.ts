@@ -11,6 +11,7 @@ import type { ContextualHeaders, HttpRoute, OpenApiServer } from "./types.js";
 import { UserError } from "../ViteMCP.js";
 import {
   appendQueryParameter,
+  serializeCookieParameter,
   serializePathParameter,
   serializeSimpleParameter,
   toQueryString,
@@ -79,11 +80,7 @@ export const executeRequest = async <T extends ViteMCPAuth>(
 
     switch (parameter.in) {
       case "cookie":
-        cookies.push(
-          `${parameter.name}=${encodeCookieValue(
-            serializeSimpleParameter(parameter, value),
-          )}`,
-        );
+        cookies.push(...serializeCookieParameter(parameter, value));
         break;
       case "header":
         setHeader(
@@ -508,18 +505,6 @@ const readResponse = async <T extends ViteMCPAuth>(
     ? truncate(text, maxResponseCharacters)
     : truncate(JSON.stringify(parsed, null, 2), maxResponseCharacters);
 };
-
-/**
- * Escapes the characters RFC 6265 forbids in a cookie value, so an argument
- * containing `;` sets one cookie with a peculiar value rather than two
- * cookies. Everything else is left alone — `=` in particular, since base64
- * cookie values end in it.
- */
-const encodeCookieValue = (value: string): string =>
-  // eslint-disable-next-line no-control-regex
-  value.replace(/[\u0000-\u001F\u007F ",;\\]/g, (character) =>
-    encodeURIComponent(character),
-  );
 
 /** `.` or `..`, or a `%2e` spelling of either, which a URL reads the same. */
 const isDotSegment = (segment: string): boolean =>

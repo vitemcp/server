@@ -99,6 +99,64 @@ export const toQueryString = (query: URLSearchParams): string =>
   query.toString().replaceAll("+", "%20");
 
 /**
+ * A cookie parameter as the `name=value` pairs it is sent as. A cookie is in
+ * `form` style unless the document says otherwise, and `form`'s `explode`
+ * defaults to true, as does that of OpenAPI 3.2's `cookie` style: an array is
+ * a cookie per item, each under the parameter's name — `color=blue;
+ * color=black` — and an object a cookie per property, under the property's —
+ * `R=100; G=200`. Unexploded, either is one cookie, its items joined by
+ * commas: `color=blue,black`, `color=R,100,G,200`.
+ *
+ * Serialized as a header is, with commas whatever `explode` said, an array or
+ * object went as one cookie, the commas between its items escaped along with
+ * any inside them, so a server could not tell where one item ended; and an
+ * empty one went as `color=`, which is left out now, as it is from the query.
+ * Each item is escaped on its own, so a comma inside one stays apart from
+ * those between them.
+ */
+export const serializeCookieParameter = (
+  parameter: OpenApiParameter,
+  given: unknown,
+): string[] => {
+  const style = parameter.style ?? "form";
+  const explode = parameter.explode ?? (style === "form" || style === "cookie");
+  const name = parameter.name;
+  const value = withoutNullMembers(given);
+
+  if (Array.isArray(value)) {
+    const items = value.map((entry) => encodeCookieValue(stringify(entry)));
+
+    if (items.length === 0) {
+      return [];
+    }
+
+    return explode
+      ? items.map((item) => `${name}=${item}`)
+      : [`${name}=${items.join(",")}`];
+  }
+
+  if (isRecord(value)) {
+    const entries = Object.entries(value).flatMap(([key, entry]) =>
+      entry === undefined
+        ? []
+        : [[encodeCookieValue(key), encodeCookieValue(stringify(entry))]],
+    );
+
+    if (entries.length === 0) {
+      return [];
+    }
+
+    // A key that names a cookie of its own cannot hold `=`, which would end
+    // the name early.
+    return explode
+      ? entries.map(([key, entry]) => `${key.replaceAll("=", "%3D")}=${entry}`)
+      : [`${name}=${entries.flat().join(",")}`];
+  }
+
+  return [`${name}=${encodeCookieValue(stringify(value))}`];
+};
+
+/**
  * Serializes a path parameter, percent-encoding the values but not the
  * delimiters that separate them — the delimiters are part of the path's
  * structure, and encoding them would hide it from the server.
@@ -163,6 +221,18 @@ const DELIMITERS: Record<string, string> = {
   simple: ",",
   spaceDelimited: " ",
 };
+
+/**
+ * Escapes the characters RFC 6265 forbids in a cookie value, so an argument
+ * containing `;` sets one cookie with a peculiar value rather than two
+ * cookies. Everything else is left alone — `=` in particular, since base64
+ * cookie values end in it.
+ */
+const encodeCookieValue = (value: string): string =>
+  // eslint-disable-next-line no-control-regex
+  value.replace(/[\u0000-\u001F\u007F ",;\\]/g, (character) =>
+    encodeURIComponent(character),
+  );
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
