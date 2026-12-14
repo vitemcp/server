@@ -475,11 +475,13 @@ const flattenObject = (
  * Whether an object takes keys besides those it names: `additionalProperties`
  * set to `true` or to a schema, on the schema itself or on the definition it
  * refers to. Left out, it is read as no, since documents leave it out where
- * they mean no such thing.
+ * they mean no such thing. `unevaluatedProperties` set either way says the
+ * same where `additionalProperties` is left out, which would otherwise hold
+ * those keys itself.
  *
- * Not looked for inside `allOf`, whose parts `flattenObject` merges: there an
- * `additionalProperties` holds against every key the part does not name, the
- * other parts' included, and kept whole the body would be held to that.
+ * Not looked for inside `allOf`, whose parts `flattenObject` merges: there
+ * either keyword holds against every key the part does not name, the other
+ * parts' included, and kept whole the body would be held to that.
  *
  * Keys declared by pattern or under a condition are `flattenObject`'s to find
  * (see `declaresKeysElsewhere`), `allOf` parts included: such a rule holds only
@@ -491,11 +493,11 @@ const takesOtherKeys = (
   definitions: Record<string, OpenApiSchema>,
   depth = 0,
 ): boolean => {
-  const { additionalProperties } = schema;
+  const { additionalProperties, unevaluatedProperties } = schema;
 
   if (
-    additionalProperties === true ||
-    (typeof additionalProperties === "object" && additionalProperties !== null)
+    opensObject(additionalProperties) ||
+    (additionalProperties === undefined && opensObject(unevaluatedProperties))
   ) {
     return true;
   }
@@ -514,15 +516,16 @@ const takesOtherKeys = (
 /**
  * Whether a schema declares keys outside `properties`, which a flat argument
  * list has no place for: by pattern, in `patternProperties`, or under a
- * condition — in `then` or `else` beside an `if`, or in the schema a key brings
- * with it, under `dependentSchemas` or a draft-07 `dependencies` entry that is
- * not a list of names. A condition that only requires keys the object names
- * counts as well: kept whole, the body is still held to it.
+ * condition — in `then` or `else` beside an `if`, or in what a key brings with
+ * it, under `dependentSchemas`, `dependentRequired` or draft-07's
+ * `dependencies`, which holds either kind. A condition that only requires keys
+ * the object names counts as well: kept whole, the body is still held to it.
+ * Flattened, a body that broke the rule was sent.
  */
 const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
-  const dependencies = isPropertyMap(schema.dependencies)
-    ? Object.values(schema.dependencies)
-    : [];
+  const dependents = [schema.dependencies, schema.dependentRequired].flatMap(
+    (rules) => (isPropertyMap(rules) ? Object.values(rules) : []),
+  );
 
   return (
     (isPropertyMap(schema.patternProperties) &&
@@ -530,9 +533,14 @@ const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
     schema.if !== undefined ||
     (isPropertyMap(schema.dependentSchemas) &&
       Object.keys(schema.dependentSchemas).length > 0) ||
-    dependencies.some((entry) => !Array.isArray(entry))
+    // A list that names no key requires nothing.
+    dependents.some((entry) => !Array.isArray(entry) || entry.length > 0)
   );
 };
+
+/** `true` or a schema: what `additionalProperties` takes other keys with. */
+const opensObject = (value: unknown): boolean =>
+  value === true || (typeof value === "object" && value !== null);
 
 const isNonEmptyArray = (value: unknown): value is unknown[] =>
   Array.isArray(value) && value.length > 0;

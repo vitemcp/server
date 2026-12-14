@@ -10,6 +10,7 @@ import type {
   OpenApiServer,
 } from "./types.js";
 
+import { jsonSchemaAdapter } from "../jsonSchemaAdapter.js";
 import { resolveBaseUrl } from "./executeRequest.js";
 import { fromOpenAPI } from "./fromOpenAPI.js";
 
@@ -1119,6 +1120,64 @@ describe("building the request", () => {
       },
     );
 
+    const gadget = {
+      properties: { name: { type: "string" } },
+      required: ["name"],
+      type: "object",
+      unevaluatedProperties: { type: "string" },
+    };
+
+    it.each([
+      ["inline", gadget],
+      ["referenced", { $ref: "#/components/schemas/Gadget" }],
+    ])(
+      "is sent whole, its other keys too, with unevaluatedProperties (%s)",
+      async (_label, schema) => {
+        const { calls, client } = await withRecordedCalls({
+          components: { schemas: { Gadget: gadget } },
+          info: { title: "Gadgets", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/gadgets": {
+              post: {
+                operationId: "createGadget",
+                requestBody: {
+                  content: { "application/json": { schema } },
+                  required: true,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+        const { tools } = await client.listTools();
+        // What `tools/list` advertises takes them too, so a client that checks
+        // a call against it sends them.
+        const advertised = jsonSchemaAdapter(tools[0].inputSchema)["~standard"];
+
+        for (const [body, valid] of [
+          [{ name: "lamp", sku: "a1" }, true],
+          [{ name: "lamp" }, true],
+          [{ name: "lamp", sku: 1 }, false],
+        ] as const) {
+          const result = await client.callTool({
+            arguments: { body },
+            name: "createGadget",
+          });
+
+          expect(result.isError ?? false).toBe(!valid);
+          expect(
+            (await advertised.validate({ body })).issues === undefined,
+          ).toBe(valid);
+        }
+
+        expect(calls.map((call) => JSON.parse(call.body ?? ""))).toEqual([
+          { name: "lamp", sku: "a1" },
+          { name: "lamp" },
+        ]);
+      },
+    );
+
     it("is sent whole when it takes any other key", async () => {
       const { calls, client } = await withRecordedCalls({
         info: { title: "Notes", version: "1.0.0" },
@@ -1278,6 +1337,22 @@ describe("building the request", () => {
       [
         "a draft-07 dependencies schema",
         { ...payment, dependencies: { card: cvc } },
+      ],
+      [
+        "a draft-07 dependencies list",
+        { ...payment, dependencies: { card: ["cvc"] } },
+      ],
+      [
+        "dependentRequired",
+        { ...payment, dependentRequired: { card: ["cvc"] } },
+      ],
+      [
+        "dependentRequired naming a key it lists",
+        {
+          ...payment,
+          dependentRequired: { card: ["cvc"] },
+          properties: { ...payment.properties, cvc: { type: "string" } },
+        },
       ],
       ["a $ref to dependentSchemas", { $ref: "#/components/schemas/Payment" }],
     ])("is sent whole and held to it, with %s", async (_label, schema) => {

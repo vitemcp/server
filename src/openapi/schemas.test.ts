@@ -735,6 +735,28 @@ describe("request bodies", () => {
     },
   );
 
+  it.each([
+    ["a schema", { type: "string" }],
+    ["true", true],
+  ])(
+    "keeps a body whole that takes keys besides those it names, with unevaluatedProperties %s",
+    (_label, unevaluatedProperties) => {
+      const schema = {
+        properties: { name: { type: "string" } },
+        required: ["name"],
+        type: "object",
+        unevaluatedProperties,
+      };
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: { "/labels": { put: { requestBody: jsonBody(schema) } } },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({ body: schema });
+    },
+  );
+
   it("keeps a body whole whose definition takes keys besides those it names", () => {
     const label = {
       additionalProperties: { type: "string" },
@@ -764,6 +786,14 @@ describe("request bodies", () => {
     ["leaves additionalProperties out", {}],
     ["sets additionalProperties to false", { additionalProperties: false }],
     ["gives patternProperties no pattern", { patternProperties: {} }],
+    ["sets unevaluatedProperties to false", { unevaluatedProperties: false }],
+    [
+      "sets additionalProperties to false beside unevaluatedProperties",
+      {
+        additionalProperties: false,
+        unevaluatedProperties: { type: "string" },
+      },
+    ],
   ])("flattens a body that names its keys and %s", (_label, closed) => {
     const [{ binding }] = bind({
       openapi: "3.0.3",
@@ -877,6 +907,14 @@ describe("request bodies", () => {
         { ...payment, dependencies: { card: cvc } },
       ],
       [
+        "a draft-07 dependencies list",
+        { ...payment, dependencies: { card: ["name"] } },
+      ],
+      [
+        "dependentRequired",
+        { ...payment, dependentRequired: { card: ["name"] } },
+      ],
+      [
         "an if in an allOf branch",
         { allOf: [{ ...payment, if: { required: ["card"] }, then: cvc }] },
       ],
@@ -891,11 +929,16 @@ describe("request bodies", () => {
     });
 
     it.each([
-      [
-        "draft-07 dependencies that only list names",
-        { dependencies: { card: ["name"] } },
-      ],
       ["an empty dependentSchemas", { dependentSchemas: {} }],
+      ["an empty dependentRequired", { dependentRequired: {} }],
+      [
+        "a dependentRequired list that names no key",
+        { dependentRequired: { card: [] } },
+      ],
+      [
+        "a draft-07 dependencies list that names no key",
+        { dependencies: { card: [] } },
+      ],
     ])("is flattened when it has %s", (_label, rules) => {
       const [{ binding }] = bind({
         openapi: "3.1.0",
