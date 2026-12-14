@@ -7,6 +7,7 @@ import type {
   OpenApiDocument,
   OpenApiRequestBody,
   OpenApiResponse,
+  OpenApiServer,
 } from "./types.js";
 
 import { resolveBaseUrl } from "./executeRequest.js";
@@ -241,6 +242,185 @@ describe("building the request", () => {
 
     expect(calls[0].url.pathname).toBe("/v1/pets/1");
   });
+
+  // Resolved against the server URL with a `/` added to its end, a query or
+  // fragment there took the `/`: the path replaced the last segment of the
+  // server's, and the query was dropped (fastmcp#673).
+  describe("a server URL with a query or fragment", () => {
+    const resourceGroups = (server: OpenApiServer): OpenApiDocument => ({
+      info: { title: "Resources", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        "/resourceGroups/{name}": {
+          get: {
+            operationId: "getResourceGroup",
+            parameters: [
+              {
+                in: "path",
+                name: "name",
+                required: true,
+                schema: { type: "string" },
+              },
+              { in: "query", name: "top", schema: { type: "integer" } },
+            ],
+          },
+        },
+      },
+      servers: [server],
+    });
+
+    it.each<[string, OpenApiServer, string]>([
+      [
+        "a query",
+        {
+          url: "https://management.azure.com/subscriptions/abc?api-version=2021-04-01",
+        },
+        "https://management.azure.com/subscriptions/abc/resourceGroups/prod?api-version=2021-04-01&top=5",
+      ],
+      [
+        "a query after a trailing slash",
+        { url: "https://api.example.test/v1/?x=1" },
+        "https://api.example.test/v1/resourceGroups/prod?x=1&top=5",
+      ],
+      [
+        "a query and no path",
+        { url: "https://api.example.test?x=1" },
+        "https://api.example.test/resourceGroups/prod?x=1&top=5",
+      ],
+      [
+        "a query that ends in a slash",
+        { url: "https://api.example.test/v1?next=/" },
+        "https://api.example.test/v1/resourceGroups/prod?next=/&top=5",
+      ],
+      [
+        "a query naming a parameter the operation takes too",
+        { url: "https://api.example.test/v1?top=1" },
+        "https://api.example.test/v1/resourceGroups/prod?top=1&top=5",
+      ],
+      [
+        "a query a server variable supplies",
+        {
+          url: "https://api.example.test/{root}",
+          variables: { root: { default: "v1?x=1" } },
+        },
+        "https://api.example.test/v1/resourceGroups/prod?x=1&top=5",
+      ],
+      [
+        "a fragment",
+        { url: "https://api.example.test/v1#frag" },
+        "https://api.example.test/v1/resourceGroups/prod?top=5",
+      ],
+    ])("appends the path to it when it has %s", async (_, server, expected) => {
+      const { calls, client } = await withRecordedCalls(resourceGroups(server));
+
+      const result = await client.callTool({
+        arguments: { name: "prod", top: 5 },
+        name: "getResourceGroup",
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(calls[0].url.toString()).toBe(expected);
+    });
+
+    it("appends the path to a baseUrl with a query", async () => {
+      const { calls, client } = await withRecordedCalls(
+        resourceGroups({ url: "https://api.example.test" }),
+        { baseUrl: "https://staging.example.test/v2?api-version=1" },
+      );
+
+      await client.callTool({
+        arguments: { name: "prod" },
+        name: "getResourceGroup",
+      });
+
+      expect(calls[0].url.toString()).toBe(
+        "https://staging.example.test/v2/resourceGroups/prod?api-version=1",
+      );
+    });
+
+    it("lets the configured query replace a parameter it names", async () => {
+      const { calls, client } = await withRecordedCalls(
+        resourceGroups({
+          url: "https://api.example.test/v1?key=placeholder&x=1",
+        }),
+        { query: { key: "configured" } },
+      );
+
+      await client.callTool({
+        arguments: { name: "prod", top: 5 },
+        name: "getResourceGroup",
+      });
+
+      expect(calls[0].url.toString()).toBe(
+        "https://api.example.test/v1/resourceGroups/prod?x=1&top=5&key=configured",
+      );
+    });
+  });
+
+  // Resolved as a relative reference, `documents:analyzeEntities` read as a
+  // scheme, and the call went to that instead of the API.
+  it("appends a path whose first segment holds a colon", async () => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Language", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        "/documents:analyzeEntities": {
+          post: { operationId: "analyzeEntities" },
+        },
+      },
+      servers: [{ url: "https://language.example.test/v1" }],
+    });
+
+    await client.callTool({ arguments: {}, name: "analyzeEntities" });
+
+    expect(calls[0].url.toString()).toBe(
+      "https://language.example.test/v1/documents:analyzeEntities",
+    );
+  });
+
+  // Box's document writes one to tell apart operations that share a path.
+  it.each([
+    [
+      "https://api.box.test/2.0",
+      "https://api.box.test/2.0/files/12?fields=shared_link",
+    ],
+    [
+      "https://api.box.test/2.0?x=1",
+      "https://api.box.test/2.0/files/12?x=1&fields=shared_link",
+    ],
+  ])(
+    "leaves a fragment the path declares off the request, on %s",
+    async (url, expected) => {
+      const { calls, client } = await withRecordedCalls({
+        info: { title: "Box", version: "1.0.0" },
+        openapi: "3.0.3",
+        paths: {
+          "/files/{file_id}#get_shared_link": {
+            get: {
+              operationId: "getSharedLink",
+              parameters: [
+                {
+                  in: "path",
+                  name: "file_id",
+                  required: true,
+                  schema: { type: "string" },
+                },
+                { in: "query", name: "fields", schema: { type: "string" } },
+              ],
+            },
+          },
+        },
+        servers: [{ url }],
+      });
+
+      await client.callTool({
+        arguments: { fields: "shared_link", file_id: "12" },
+        name: "getSharedLink",
+      });
+
+      expect(calls[0].url.toString()).toBe(expected);
+    },
+  );
 
   it("lets configured headers win over a same-named header parameter", async () => {
     // A model that can be talked into supplying its own `X-Trace` must not be
@@ -1880,6 +2060,27 @@ describe("resolveBaseUrl", () => {
       ),
     ).toBe("https://petstore3.swagger.io/api/v3");
   });
+
+  it.each<[string, OpenApiServer[], string | undefined, string]>([
+    [
+      "the server URL's",
+      [{ url: "https://api.example.test/v1?next=/" }],
+      undefined,
+      "https://api.example.test/v1?next=/",
+    ],
+    [
+      "an override's",
+      [],
+      "https://override.example/?next=/",
+      "https://override.example?next=/",
+    ],
+  ])(
+    "trims the slash that ends the path, not one that ends %s query",
+    (_, servers, override, expected) => {
+      // Trimmed from the end of the whole URL, `?next=/` became `?next=`.
+      expect(resolveBaseUrl(servers, undefined, override)).toBe(expected);
+    },
+  );
 
   it("explains itself when a relative URL has no origin to resolve against", () => {
     expect(() =>

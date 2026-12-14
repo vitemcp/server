@@ -104,9 +104,9 @@ export const executeRequest = async <T extends ViteMCPAuth>(
     }
   }
 
-  for (const [name, value] of Object.entries(
-    await resolve(options.query, context),
-  )) {
+  const configuredQuery = await resolve(options.query, context);
+
+  for (const [name, value] of Object.entries(configuredQuery)) {
     query.delete(name);
     query.append(name, value);
   }
@@ -127,8 +127,12 @@ export const executeRequest = async <T extends ViteMCPAuth>(
     setHeader(headers, name, value);
   }
 
-  const url = new URL(buildPath(route, pathValues), `${options.baseUrl}/`);
-  url.search = toQueryString(query);
+  const url = requestUrl(
+    options.baseUrl,
+    buildPath(route, pathValues),
+    toQueryString(query),
+    new Set(Object.keys(configuredQuery)),
+  );
 
   const response = await options.fetchImpl(url, {
     body,
@@ -308,9 +312,9 @@ const buildBody = (
 };
 
 /**
- * Substitutes path parameters. Leading slash removed so the result is a
- * relative reference: resolved against a base of `https://host/api/v3/`, a
- * leading slash would discard the `/api/v3` prefix the document asked for.
+ * Substitutes path parameters. The leading slash is left to `requestUrl`,
+ * which puts one between the server URL and the path whether or not the
+ * document wrote it.
  *
  * A placeholder nothing fills is refused rather than sent: the request would
  * go to a literal `%7Bid%7D` and could still come back 2xx. That happens when
@@ -356,6 +360,50 @@ const buildPath = (route: HttpRoute, values: Map<string, string>): string => {
   }
 
   return path.replace(/^\//, "");
+};
+
+/** The decoded name of one `name=value` pair of a query string. */
+const parameterName = (pair: string): string =>
+  new URLSearchParams(pair).keys().next().value ?? "";
+
+/**
+ * The address of a call: the operation's path appended to the server URL's,
+ * and its query after the server URL's own.
+ *
+ * Resolved against the server URL with a `/` added to its end, a query or
+ * fragment there took the `/`, so the path replaced the last segment of the
+ * server's, and the query was dropped: `…/subscriptions/abc?api-version=1`
+ * and `resourceGroups/prod` made `…/subscriptions/resourceGroups/prod`.
+ * OpenAPI has the path "appended (no relative URL resolution)", and resolved,
+ * a first segment holding a colon, as `documents:analyzeEntities` does, was
+ * read as a scheme, which made the path a URL of its own.
+ *
+ * Appended as text and then parsed, a `#` the document writes into a path
+ * starts a fragment, as Box's `/files/{file_id}#get_shared_link` means it to.
+ * No fragment is sent. The server URL's query is sent as written, less a
+ * parameter the configured `query` replaces, whose name `replaced` holds.
+ */
+const requestUrl = (
+  baseUrl: string,
+  path: string,
+  query: string,
+  replaced: ReadonlySet<string>,
+): URL => {
+  const server = new URL(baseUrl);
+  const own = server.search
+    .slice(1)
+    .split("&")
+    .filter((pair) => pair !== "" && !replaced.has(parameterName(pair)));
+
+  server.search = "";
+  server.hash = "";
+
+  const url = new URL(`${trimSlash(server.href)}/${path}`);
+
+  url.search = [...own, query].filter(Boolean).join("&");
+  url.hash = "";
+
+  return url;
 };
 
 const resolve = async <T extends ViteMCPAuth>(
@@ -510,7 +558,18 @@ const toBase64 = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
-const trimSlash = (value: string): string => value.replace(/\/+$/, "");
+/**
+ * Trims the slashes that end a URL's path. Its query and fragment are left as
+ * they are: trimmed from the end of the whole URL, a query of `?next=/` lost
+ * its `/`.
+ */
+const trimSlash = (value: string): string => {
+  const end = value.search(/[?#]/);
+
+  return end === -1
+    ? value.replace(/\/+$/, "")
+    : value.slice(0, end).replace(/\/+$/, "") + value.slice(end);
+};
 
 const truncate = (text: string, limit: number): string =>
   text.length <= limit
