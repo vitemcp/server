@@ -574,7 +574,9 @@ server.addResource({
   name: "Application Logs",
   mimeType: "text/plain",
   async load(context) {
-    context.log.info("loading application logs", { requestedBy: auth?.userId });
+    context.log.info("loading application logs", {
+      requestedBy: context.auth?.userId,
+    });
 
     return {
       text: await readLogFile(),
@@ -607,7 +609,7 @@ server.addResourceTemplate({
 });
 ```
 
-Like plain resources, `load` also receives `auth` and `context` as its second and third arguments (see [Resources](#resources)).
+Like a plain resource's, `load` also receives the request's `context`, with `auth` on it, as its second argument (see [Resources](#resources)).
 
 #### Resource template argument auto-completion
 
@@ -808,7 +810,7 @@ server.addPrompt({
 });
 ```
 
-Like resources, `load` also receives `auth` and `context` as its second and third arguments (see [Resources](#resources)):
+Like a resource's, `load` also receives the request's `context`, with `auth` on it, as its second argument (see [Resources](#resources)):
 
 ```ts
 server.addPrompt({
@@ -822,7 +824,9 @@ server.addPrompt({
     },
   ],
   load: async (args, context) => {
-    context.log.debug("generating git commit prompt", { user: auth?.userId });
+    context.log.debug("generating git commit prompt", {
+      user: context.auth?.userId,
+    });
 
     return `Generate a concise but descriptive commit message for these changes:\n\n${args.changes}`;
   },
