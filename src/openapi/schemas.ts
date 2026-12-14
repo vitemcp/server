@@ -519,8 +519,9 @@ const takesOtherKeys = (
  * condition — in `then` or `else` beside an `if`, or in what a key brings with
  * it, under `dependentSchemas`, `dependentRequired` or draft-07's
  * `dependencies`, which holds either kind. A condition that only requires keys
- * the object names counts as well: kept whole, the body is still held to it.
- * Flattened, a body that broke the rule was sent.
+ * the object names counts as well, and so does a `not`, which holds them to a
+ * rule of its own, such as never sending two together: kept whole, the body is
+ * still held to it. Flattened, a body that broke the rule was sent.
  */
 const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
   const dependents = [schema.dependencies, schema.dependentRequired].flatMap(
@@ -531,6 +532,7 @@ const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
     (isPropertyMap(schema.patternProperties) &&
       Object.keys(schema.patternProperties).length > 0) ||
     schema.if !== undefined ||
+    schema.not !== undefined ||
     (isPropertyMap(schema.dependentSchemas) &&
       Object.keys(schema.dependentSchemas).length > 0) ||
     // A list that names no key requires nothing.

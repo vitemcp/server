@@ -816,6 +816,24 @@ describe("request bodies", () => {
     });
   });
 
+  it("flattens a body whose not holds one property alone", () => {
+    const name = { not: { const: "" }, type: "string" };
+    const [{ binding }] = bind({
+      openapi: "3.0.3",
+      paths: {
+        "/labels": {
+          put: {
+            requestBody: jsonBody({ properties: { name }, type: "object" }),
+          },
+        },
+      },
+    });
+
+    // The rule goes with the property, as its argument's own schema.
+    expect(binding.wholeBodyKey).toBeUndefined();
+    expect(binding.inputSchema.properties).toEqual({ name });
+  });
+
   it("keeps a form body whole that takes keys besides those it names", () => {
     const schema = {
       additionalProperties: { type: "string" },
@@ -914,6 +932,7 @@ describe("request bodies", () => {
         "dependentRequired",
         { ...payment, dependentRequired: { card: ["name"] } },
       ],
+      ["a not", { ...payment, not: { required: ["card", "name"] } }],
       [
         "an if in an allOf branch",
         { allOf: [{ ...payment, if: { required: ["card"] }, then: cvc }] },

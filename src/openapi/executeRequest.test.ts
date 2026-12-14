@@ -1469,6 +1469,58 @@ describe("building the request", () => {
     });
   });
 
+  // Flattened, the `not` was dropped, and a body it forbids was sent
+  // (fastmcp#682).
+  it("sends a body with a not whole, and holds it to the not", async () => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Accounts", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        "/accounts": {
+          post: {
+            operationId: "findAccount",
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    not: { required: ["email", "username"] },
+                    properties: {
+                      email: { type: "string" },
+                      username: { type: "string" },
+                    },
+                    type: "object",
+                  },
+                },
+              },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    for (const body of [{ username: "ann" }, { email: "ann@example.test" }]) {
+      const sent = await client.callTool({
+        arguments: { body },
+        name: "findAccount",
+      });
+
+      expect(sent.isError).toBeFalsy();
+    }
+
+    const refused = await client.callTool({
+      arguments: { body: { email: "ann@example.test", username: "ann" } },
+      name: "findAccount",
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(calls.map((call) => JSON.parse(call.body ?? ""))).toEqual([
+      { username: "ann" },
+      { email: "ann@example.test" },
+    ]);
+  });
+
   it("form-encodes a body the document declares as form-encoded", async () => {
     const { calls, client } = await withRecordedCalls({
       info: { title: "Auth", version: "1.0.0" },

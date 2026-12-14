@@ -191,10 +191,11 @@ with `{ body: { … } }`, the named properties and the others together:
 takes an integer for each key matching `^x-`.
 
 So does a body with a rule that depends on what it holds: an `if` with its
-`then` or `else`, `dependentSchemas`, `dependentRequired`, or a draft-07
-`dependencies` entry, a schema or a list of names, on the body, its `$ref` or an
-`allOf` branch. Flat, a key only the rule names was refused, and a body that
-broke the rule was sent. A body with none of these and no `patternProperties`,
+`then` or `else`, `dependentSchemas`, `dependentRequired`, a draft-07
+`dependencies` entry, a schema or a list of names, or a `not`, such as one that
+forbids sending two keys together, on the body, its `$ref` or an `allOf` branch.
+Flat, a key only the rule names was refused, and a body that broke the rule was
+sent. A body with none of these and no `patternProperties`,
 that leaves `additionalProperties` and `unevaluatedProperties` out or sets them
 to `false`, is flattened as before.
 
