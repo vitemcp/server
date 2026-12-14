@@ -172,6 +172,11 @@ into one object schema. A model filling one flat argument list gets it right far
 more often than one asked to nest a body under `body` and parameters under
 `params`.
 
+An operation's own parameter replaces the path item's of the same name and
+location, and a header's name matches whatever its case, as HTTP reads one:
+`x-api-version` on the operation replaces `X-Api-Version` on the path item,
+rather than the tool taking both, each required.
+
 A request body defined by `$ref`, or composed with `allOf`, is followed and
 flattened too, along with any properties and requirements it declares beside
 them. A body with no properties to flatten — an array, a scalar, or a dictionary

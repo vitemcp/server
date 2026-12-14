@@ -423,6 +423,49 @@ describe("building the request", () => {
     },
   );
 
+  it("takes one argument for a header the operation and its path item both declare", async () => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Pets", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        "/pets": {
+          get: {
+            operationId: "listPets",
+            parameters: [
+              {
+                in: "header",
+                name: "x-api-version",
+                required: true,
+                schema: { type: "string" },
+              },
+            ],
+          },
+          parameters: [
+            {
+              in: "header",
+              name: "X-Api-Version",
+              required: true,
+              schema: { type: "string" },
+            },
+          ],
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+    const { tools } = await client.listTools();
+
+    const result = await client.callTool({
+      arguments: { "x-api-version": "2" },
+      name: "listPets",
+    });
+
+    expect(Object.keys(tools[0].inputSchema.properties ?? {})).toEqual([
+      "x-api-version",
+    ]);
+    expect(result.isError).toBeFalsy();
+    expect(calls[0].headers.get("x-api-version")).toBe("2");
+  });
+
   it("lets configured headers win over a same-named header parameter", async () => {
     // A model that can be talked into supplying its own `X-Trace` must not be
     // able to displace a credential the server was configured with.

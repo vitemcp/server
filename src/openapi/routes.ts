@@ -108,16 +108,26 @@ const mergeParameters = (
   pathLevel: OpenApiParameter[],
   operationLevel: OpenApiParameter[],
 ): OpenApiParameter[] => {
-  const overridden = new Set(
-    operationLevel.map((parameter) => `${parameter.in}:${parameter.name}`),
-  );
+  const overridden = new Set(operationLevel.map(parameterKey));
 
   return [
     ...pathLevel.filter(
-      (parameter) => !overridden.has(`${parameter.in}:${parameter.name}`),
+      (parameter) => !overridden.has(parameterKey(parameter)),
     ),
     ...operationLevel,
   ].filter((parameter) => parameter?.name && parameter.in);
+};
+
+/**
+ * A parameter's identity: its location and its name, a header's in any case,
+ * as HTTP reads a header's. Matched as written, `X-Api-Version` on the path
+ * item and `x-api-version` on the operation were two arguments for the one
+ * header, each required.
+ */
+const parameterKey = (parameter: OpenApiParameter): string => {
+  const name = String(parameter.name);
+
+  return `${parameter.in}:${parameter.in === "header" ? name.toLowerCase() : name}`;
 };
 
 /**

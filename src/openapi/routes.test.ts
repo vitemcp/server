@@ -168,6 +168,41 @@ describe("extractRoutes, path items declared by $ref", () => {
   });
 });
 
+describe("extractRoutes, parameters", () => {
+  // Matched as written, `X-Api-Version` on the path item and `x-api-version`
+  // on the operation were two arguments for the one header (fastmcp#683).
+  it("lets an operation's header replace the path item's, whatever its case", () => {
+    const header = (name: string) => ({
+      in: "header" as const,
+      name,
+      schema: { type: "string" },
+    });
+    const query = (name: string) => ({
+      in: "query" as const,
+      name,
+      schema: { type: "integer" },
+    });
+    const [route] = extractRoutes(
+      document({
+        paths: {
+          "/pets": {
+            get: {
+              ...get().get,
+              parameters: [header("x-api-version"), query("Limit")],
+            },
+            parameters: [header("X-Api-Version"), query("limit")],
+          },
+        },
+      }),
+    );
+
+    // A query parameter's name keeps its case: `limit` and `Limit` are two.
+    expect(
+      route.parameters.map((parameter) => `${parameter.in}:${parameter.name}`),
+    ).toEqual(["query:limit", "header:x-api-version", "query:Limit"]);
+  });
+});
+
 describe("extractRoutes, servers", () => {
   const servers = (url: string) => [{ url }];
 
