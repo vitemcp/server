@@ -69,36 +69,43 @@ export const executeRequest = async <T extends ViteMCPAuth>(
       continue;
     }
 
-    const { parameter } = binder;
-
     // RFC 6570, which OpenAPI's styles are modelled on, treats `null` as
     // undefined, and leaves an undefined value out. A nullable parameter
     // accepts `null`, and a model fills optional arguments with it, so a
     // header or cookie given one was sent holding the text `null`. The path
     // keeps its value, since the URL cannot be built without one.
-    if (value === null && parameter.in !== "path") {
+    if (value === null && binder.parameter.in !== "path") {
       continue;
     }
 
+    // A parameter given as JSON content is one JSON text wherever it goes,
+    // which `style` and `explode` do not apply to.
+    const [parameter, given] = binder.json
+      ? [
+          { in: binder.parameter.in, name: binder.parameter.name },
+          JSON.stringify(value),
+        ]
+      : [binder.parameter, value];
+
     switch (parameter.in) {
       case "cookie":
-        cookies.push(...serializeCookieParameter(parameter, value));
+        cookies.push(...serializeCookieParameter(parameter, given));
         break;
       case "header":
         setHeader(
           headers,
           parameter.name,
-          serializeSimpleParameter(parameter, value),
+          serializeSimpleParameter(parameter, given),
         );
         break;
       case "path":
         pathValues.set(
           parameter.name,
-          serializePathParameter(parameter, value),
+          serializePathParameter(parameter, given),
         );
         break;
       case "query":
-        appendQueryParameter(query, parameter, value);
+        appendQueryParameter(query, parameter, given);
         break;
     }
   }

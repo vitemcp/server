@@ -236,6 +236,89 @@ describe("building the request", () => {
     expect(calls[0].method).toBe("GET");
   });
 
+  // Taken as a string, as every parameter without a `schema` was, a JSON
+  // parameter refused the object it carries, and took JSON only as text the
+  // model had to write itself (fastmcp#559, fastmcp#690).
+  it("sends a parameter given as JSON content as one JSON text, wherever it goes", async () => {
+    const json = (mediaType: string) => ({
+      [mediaType]: { schema: { $ref: "#/components/schemas/Filter" } },
+    });
+    const { calls, client } = await withRecordedCalls({
+      components: {
+        schemas: {
+          Filter: {
+            properties: { status: { type: "string" } },
+            type: "object",
+          },
+        },
+      },
+      info: { title: "Pets", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/pets/{selector}": {
+          get: {
+            operationId: "listPets",
+            parameters: [
+              {
+                content: json("application/json"),
+                in: "query",
+                name: "filter",
+              },
+              {
+                content: json("application/vnd.api+json"),
+                in: "header",
+                name: "X-Filter",
+              },
+              {
+                content: json("application/json"),
+                in: "cookie",
+                name: "prefs",
+              },
+              {
+                content: json("application/json"),
+                in: "path",
+                name: "selector",
+                required: true,
+              },
+            ],
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+    const value = { status: "sold out" };
+
+    const result = await client.callTool({
+      arguments: {
+        filter: value,
+        prefs: value,
+        selector: value,
+        "X-Filter": value,
+      },
+      name: "listPets",
+    });
+    const text = await client.callTool({
+      arguments: { filter: JSON.stringify(value), selector: value },
+      name: "listPets",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(calls[0].url.pathname).toBe(
+      "/pets/%7B%22status%22%3A%22sold%20out%22%7D",
+    );
+    expect(calls[0].url.search).toBe(
+      "?filter=%7B%22status%22%3A%22sold%20out%22%7D",
+    );
+    expect(calls[0].headers.get("x-filter")).toBe('{"status":"sold out"}');
+    expect(calls[0].headers.get("cookie")).toBe(
+      "prefs={%22status%22:%22sold%20out%22}",
+    );
+    // The argument takes the media type's schema, so JSON written out as text
+    // is refused rather than sent as a string inside the JSON.
+    expect(text.isError).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
+
   // Encoded with the commas inside the items, the commas between them could
   // not be told apart: `fields=x%2Cy%2Cz` (fastmcp#691).
   it("leaves the commas between unexploded query items as they are", async () => {

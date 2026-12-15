@@ -30,8 +30,13 @@ type BodyEncoding = {
 };
 
 type ParameterBinding =
-  | { kind: "body"; name: string }
-  | { kind: "parameter"; parameter: OpenApiParameter };
+  | {
+      /** Sent as one JSON text, the parameter being given as JSON content. */
+      json?: true;
+      kind: "parameter";
+      parameter: OpenApiParameter;
+    }
+  | { kind: "body"; name: string };
 
 /**
  * Flattens an operation's parameters and request body into the single object
@@ -105,8 +110,12 @@ export const buildToolBinding = (
         ? claimKey(`${name}__${parameter.in}`)
         : name;
 
-      properties[key] = describeParameter(parameter, normalizer);
-      parameters[key] = { kind: "parameter", parameter };
+      const input = parameterInput(parameter);
+
+      properties[key] = describeParameter(parameter, input.schema, normalizer);
+      parameters[key] = input.json
+        ? { json: true, kind: "parameter", parameter }
+        : { kind: "parameter", parameter };
 
       // The specification makes a path parameter required whether or not it
       // says so, since the URL cannot be built without it.
@@ -356,6 +365,31 @@ const definitionsFor = (
   );
 
 /**
+ * The schema a parameter's argument takes, and whether its value is sent as
+ * JSON.
+ *
+ * A parameter may give a `content` map in place of `schema`, naming the media
+ * type its value is sent as. JSON content — `application/json`, or a type
+ * with a `+json` suffix such as `application/vnd.api+json` — takes that media
+ * type's schema, and its value is sent as one JSON text, which `style` and
+ * `explode` do not apply to. Taken as a string, as every parameter without a
+ * `schema` was, it refused the object such a parameter carries, and took JSON
+ * only as text the model had to write itself. Any other media type keeps the
+ * string, sent as given: a string can carry text such as XML. A `schema`
+ * written beside `content`, which the specification does not allow, wins.
+ */
+const parameterInput = (
+  parameter: OpenApiParameter,
+): { json: boolean; schema: unknown } => {
+  const content = parameter.content ?? {};
+  const mediaType = parameter.schema ? undefined : findJsonMediaType(content);
+
+  return mediaType === undefined
+    ? { json: false, schema: parameter.schema ?? { type: "string" } }
+    : { json: true, schema: content[mediaType]?.schema ?? {} };
+};
+
+/**
  * A parameter's own `description` and `deprecated` live beside its schema
  * rather than inside it, so they have to be folded in here or they never reach
  * the model — and the description is the main thing it has to go on when
@@ -363,9 +397,10 @@ const definitionsFor = (
  */
 const describeParameter = (
   parameter: OpenApiParameter,
+  input: unknown,
   normalizer: SchemaNormalizer,
 ): OpenApiSchema => {
-  const schema = normalizer.normalize(parameter.schema ?? { type: "string" });
+  const schema = normalizer.normalize(input);
   const description = [
     parameter.deprecated ? "Deprecated." : undefined,
     parameter.description ?? (schema.description as string | undefined),
@@ -561,6 +596,42 @@ const encodingKindFor = (contentType: string): BodyEncoding["kind"] => {
     ? "text"
     : "json";
 };
+
+/**
+ * The JSON media type in a `content` map, the one that is exactly
+ * `application/json` first; see `isJsonMediaType`.
+ */
+const findJsonMediaType = (
+  content: Record<string, unknown>,
+): string | undefined => {
+  const types = Object.keys(content);
+
+  return (
+    types.find((type) => mediaTypeEssence(type) === "application/json") ??
+    types.find(isJsonMediaType)
+  );
+};
+
+/**
+ * Whether a media type is JSON: `application/json`, or one with a `+json`
+ * structured suffix, in any case and with any parameters. A range such as
+ * `application/*+json` is not a type a value can be sent as.
+ */
+const isJsonMediaType = (type: string): boolean => {
+  const essence = mediaTypeEssence(type);
+
+  return (
+    essence === "application/json" ||
+    (essence.endsWith("+json") && !essence.includes("*"))
+  );
+};
+
+/**
+ * A media type without its parameters, in lower case: what RFC 9110 compares,
+ * so `Application/JSON; charset=utf-8` is `application/json`.
+ */
+const mediaTypeEssence = (type: string): string =>
+  type.split(";")[0].trim().toLowerCase();
 
 const findJsonContentType = (available: string[]): string | undefined =>
   available.find((type) => type === "application/json") ??

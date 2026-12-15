@@ -256,6 +256,13 @@ for a nullable query, header or cookie parameter is left out as well, rather
 than sent as the text `null`, and so is a `null` item or member of one:
 `{ gte: 1, lte: null }` is sent as `gte=1`.
 
+A parameter given as `content` instead of `schema` takes its media type's schema
+when that media type is JSON — `application/json`, or one with a `+json` suffix
+such as `application/vnd.api+json` — and its value is sent as one JSON text,
+wherever the parameter goes: `filter: { status: "sold" }` is sent as
+`?filter=%7B%22status%22%3A%22sold%22%7D`. A parameter given any other media
+type takes a string, sent as it is.
+
 `components.schemas` referenced by an operation travel with it as `$defs` —
 only the ones it actually reaches, so `tools/list` does not carry the whole
 document once per tool. OpenAPI's `nullable`, draft-04 boolean

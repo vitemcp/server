@@ -166,6 +166,12 @@ export type OpenApiDocument = {
 };
 
 export type OpenApiParameter = {
+  /**
+   * The media type the value is sent as, in place of `schema`, `style` and
+   * `explode`. JSON content takes its media type's schema and is sent as one
+   * JSON text; see `parameterInput` in `schemas.ts`.
+   */
+  content?: Record<string, OpenApiMediaType>;
   deprecated?: boolean;
   description?: string;
   explode?: boolean;

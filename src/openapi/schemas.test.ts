@@ -367,6 +367,70 @@ describe("flattening parameters into a tool schema", () => {
   });
 });
 
+describe("parameters given as content", () => {
+  const filter = { properties: { status: { type: "string" } }, type: "object" };
+  const bindFilter = (parameter: Partial<OpenApiParameter>) =>
+    bind({
+      openapi: "3.1.0",
+      paths: {
+        "/pets": {
+          get: { parameters: [{ in: "query", name: "filter", ...parameter }] },
+        },
+      },
+    })[0].binding;
+
+  // Taken as a string, as every parameter without a `schema` was, a JSON
+  // parameter refused the object it carries (fastmcp#559, fastmcp#690).
+  it.each([
+    "application/json",
+    "application/vnd.api+json",
+    "Application/JSON; charset=utf-8",
+  ])("takes the schema of %s content, to send as JSON", (mediaType) => {
+    const binding = bindFilter({
+      content: { [mediaType]: { schema: filter } },
+      description: "Which pets",
+    });
+
+    expect(binding.inputSchema.properties).toEqual({
+      filter: { ...filter, description: "Which pets" },
+    });
+    expect(binding.parameters.filter).toMatchObject({ json: true });
+  });
+
+  it("takes any JSON value when the media type gives no schema", () => {
+    const binding = bindFilter({ content: { "application/json": {} } });
+
+    expect(binding.inputSchema.properties).toEqual({ filter: {} });
+    expect(binding.parameters.filter).toMatchObject({ json: true });
+  });
+
+  it.each([
+    ["a media type that is not JSON", "application/xml"],
+    ["a range", "application/*+json"],
+  ])("keeps a string for %s", (_label, mediaType) => {
+    const binding = bindFilter({
+      content: { [mediaType]: { schema: filter } },
+    });
+
+    expect(binding.inputSchema.properties).toEqual({
+      filter: { type: "string" },
+    });
+    expect(binding.parameters.filter).not.toHaveProperty("json");
+  });
+
+  it("lets a schema written beside the content win", () => {
+    const binding = bindFilter({
+      content: { "application/json": { schema: filter } },
+      schema: { type: "integer" },
+    });
+
+    expect(binding.inputSchema.properties).toEqual({
+      filter: { type: "integer" },
+    });
+    expect(binding.parameters.filter).not.toHaveProperty("json");
+  });
+});
+
 describe("request bodies", () => {
   it("flattens an object body into individual arguments", () => {
     const [{ binding }] = bind({
