@@ -169,6 +169,36 @@ describe("OpenAPI keywords that JSON Schema does not have", () => {
     });
   });
 
+  it("leaves a dependency rule on a property named after a keyword alone", () => {
+    const rules = {
+      dependencies: {
+        nullable: { required: ["foo"] },
+        required: { required: ["foo"] },
+      },
+      dependentRequired: { nullable: ["foo"], required: ["foo"] },
+      type: "object",
+    };
+
+    expect(normalize(rules)).toEqual(rules);
+    expect(normalize({ dependencies: { nullable: ["foo"] } })).toEqual({
+      dependencies: { nullable: ["foo"] },
+    });
+  });
+
+  it("still rewrites the schema a dependency rule holds", () => {
+    expect(
+      normalize({
+        dependencies: {
+          card: { properties: { cvc: { nullable: true, type: "string" } } },
+        },
+      }),
+    ).toEqual({
+      dependencies: {
+        card: { properties: { cvc: { type: ["string", "null"] } } },
+      },
+    });
+  });
+
   // PostHog's document writes `["boolean", "null", "null"]`. Every dialect's
   // meta-schema refuses a type list that repeats a member, so the tool's whole
   // input schema failed to compile, and every call to it with it.

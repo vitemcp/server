@@ -259,7 +259,9 @@ only the ones it actually reaches, so `tools/list` does not carry the whole
 document once per tool. OpenAPI's `nullable`, draft-04 boolean
 `exclusiveMinimum`/`exclusiveMaximum`, a stray `required: true`, and a `type`
 list that names a type twice are normalized on the way, since none of them
-compiles as JSON Schema.
+compiles as JSON Schema. A property named after one of them keeps its name, in
+`properties` and in the `dependentRequired` and `dependencies` rules keyed by
+it: `dependentRequired: { nullable: ["reason"] }` still asks for a `reason`.
 
 A `readOnly` property is not required in a tool's input, even where the
 schema's `required` lists it: OpenAPI applies that to the response only, and

@@ -1510,6 +1510,70 @@ describe("building the request", () => {
       expect(refused.isError).toBe(true);
       expect(calls).toHaveLength(bodies.length);
     });
+
+    // Read as schemas, the maps lost a rule on a property named `nullable`,
+    // or on one named `required` that holds a schema, so the body was
+    // flattened and sent without the key the rule asks for (fastmcp#693).
+    it.each<[string, string, Record<string, unknown>]>([
+      ["3.1.0", "nullable", { dependentRequired: { nullable: ["foo"] } }],
+      ["3.0.3", "nullable", { dependencies: { nullable: ["foo"] } }],
+      [
+        "3.0.3",
+        "nullable",
+        { dependencies: { nullable: { required: ["foo"] } } },
+      ],
+      [
+        "3.0.3",
+        "required",
+        { dependencies: { required: { required: ["foo"] } } },
+      ],
+    ])(
+      "keeps an OpenAPI %s rule on a property named %s: %j",
+      async (openapi, key, rule) => {
+        const { calls, client } = await withRecordedCalls({
+          info: { title: "Flags", version: "1.0.0" },
+          openapi,
+          paths: {
+            "/flags": {
+              post: {
+                operationId: "setFlag",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: {
+                        ...rule,
+                        properties: {
+                          foo: { type: "string" },
+                          [key]: { type: "string" },
+                        },
+                        type: "object",
+                      },
+                    },
+                  },
+                  required: true,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+
+        const sent = await client.callTool({
+          arguments: { body: { foo: "x", [key]: "set" } },
+          name: "setFlag",
+        });
+        const refused = await client.callTool({
+          arguments: { body: { [key]: "set" } },
+          name: "setFlag",
+        });
+
+        expect(sent.isError).toBeFalsy();
+        expect(refused.isError).toBe(true);
+        expect(calls.map((call) => JSON.parse(call.body ?? ""))).toEqual([
+          { foo: "x", [key]: "set" },
+        ]);
+      },
+    );
   });
 
   // Flattened, the `not` was dropped, and a body it forbids was sent

@@ -16,10 +16,18 @@ export type SchemaNormalizer = {
  * itself is not a schema and must not be run through the keyword rewrites — a
  * property genuinely named `nullable` or `required` would otherwise be
  * mangled into the keyword of the same name and lost.
+ *
+ * `dependentRequired` and draft-07 `dependencies` are keyed by property names
+ * too. Their lists of names come through each rewrite as they are, and a
+ * schema `dependencies` holds is rewritten like any other. Read as schemas, a
+ * rule on a property named `nullable` was dropped, and with it the rule the
+ * body is held to, so a body that broke it was sent (fastmcp#693).
  */
 const SCHEMA_MAP_KEYWORDS = new Set([
   "$defs",
   "definitions",
+  "dependencies",
+  "dependentRequired",
   "dependentSchemas",
   "patternProperties",
   "properties",
