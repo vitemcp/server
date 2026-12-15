@@ -220,14 +220,15 @@ await yargs(hideBin(process.argv))
           // when their server file has an error they could act on.
           const reason = formatCommandFailure(structureCheck);
 
-          if (reason) {
-            console.error(reason);
-          } else {
+          // Said by the child itself, unless it never got to say anything —
+          // it was killed, say, and the reason is only how it ended.
+          if (!reason.includes("✗ Server structure validation failed")) {
             console.error("[ViteMCP] ✗ Server structure validation failed");
-            console.error(
-              "Make sure the file properly imports and uses ViteMCP",
-            );
           }
+
+          console.error(
+            reason || "Make sure the file properly imports and uses ViteMCP",
+          );
 
           const hint = missingTsxHint(filePath, tsxLoader);
 

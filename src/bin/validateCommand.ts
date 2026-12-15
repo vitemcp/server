@@ -177,15 +177,36 @@ export const findTsconfig = (dir: string): string | undefined => {
  * `tsc` writes its diagnostics to stdout, and only a failure to launch it
  * reaches stderr, so reading stderr alone reported every real type error with
  * no detail. The structure check explains itself on stderr.
+ *
+ * A command that printed nothing either never started — `npx` is not on the
+ * PATH, so spawning it failed with ENOENT — or was killed by a signal. Either
+ * is reported by the cause execa gives, where the user saw a bare "failed"
+ * line with no reason. One that exited non-zero having printed nothing has no
+ * cause to give, and is still empty.
  */
 export const formatCommandFailure = (result: {
+  originalMessage?: unknown;
+  signal?: unknown;
   stderr?: unknown;
   stdout?: unknown;
-}): string =>
-  [result.stderr, result.stdout]
-    .map((output) => (typeof output === "string" ? output.trim() : ""))
+}): string => {
+  const output = [result.stderr, result.stdout]
+    .map((stream) => (typeof stream === "string" ? stream.trim() : ""))
     .filter(Boolean)
     .join("\n");
+
+  if (output) {
+    return output;
+  }
+
+  if (typeof result.originalMessage === "string" && result.originalMessage) {
+    return result.originalMessage;
+  }
+
+  return typeof result.signal === "string"
+    ? `Command was killed with ${result.signal}`
+    : "";
+};
 
 /**
  * What to add when the structure check fails without tsx. Plain Node rejects

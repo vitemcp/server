@@ -457,4 +457,40 @@ describe("formatCommandFailure", () => {
   it("is empty when the command printed nothing", () => {
     expect(formatCommandFailure({})).toBe("");
   });
+
+  // Both streams are empty then, so the user saw only "✗ TypeScript
+  // compilation failed" (fastmcp#687).
+  it("says why a command that could not start printed nothing", async () => {
+    // `npx` itself not on the PATH, as `runTypeCheck` finds it.
+    const result = await execa("npx", ["tsc"], {
+      env: { PATH: "/nonexistent" },
+      reject: false,
+    });
+
+    expect(formatCommandFailure(result)).toBe("spawn npx ENOENT");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "says why a command killed by a signal printed nothing",
+    async () => {
+      const result = await execa(
+        process.execPath,
+        ["-e", "process.kill(process.pid, 'SIGKILL')"],
+        { reject: false },
+      );
+
+      expect(formatCommandFailure(result)).toBe(
+        "Command was killed with SIGKILL",
+      );
+    },
+  );
+
+  it("is still empty for a command that exited non-zero and printed nothing", async () => {
+    const result = await execa(process.execPath, ["-e", "process.exit(2)"], {
+      reject: false,
+    });
+
+    expect(result.failed).toBe(true);
+    expect(formatCommandFailure(result)).toBe("");
+  });
 });
