@@ -378,10 +378,14 @@ read as a URL of its own.
 - **Tools only.** Every operation becomes a tool, `GET`s included. There is no
   resource or resource-template mapping — agent clients call tools far more
   reliably than they read resources.
-- **Request bodies** are `application/json`, `application/x-www-form-urlencoded`,
-  and text or XML (sent as a single `body` string). `multipart/form-data` and
-  binary uploads are not constructed; an operation that only accepts one says so
-  in its description and sends no body.
+- **Request bodies** are `application/json` or a `+json` type,
+  `application/x-www-form-urlencoded`, and text or XML (sent as a single `body`
+  string), matched in any case and with any parameters:
+  `application/x-www-form-urlencoded; charset=utf-8` is a form. A `text/*` body
+  is sent as `text/plain`; another range, such as `application/*+xml`, is not a
+  type a request can be sent as. `multipart/form-data` and binary uploads are
+  not constructed; an operation that only accepts one says so in its
+  description and sends no body.
 - **Form-encoded bodies** follow the OpenAPI default, `style: form` with
   `explode: true`: an array of scalars is repeated once per entry. Anything
   nested — an object, or an array of objects — is bracketed

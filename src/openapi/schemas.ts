@@ -209,19 +209,19 @@ const describeBody = (
     return { properties };
   }
 
-  const contentType = selectContentType(Object.keys(content));
+  const mediaType = selectContentType(Object.keys(content));
+  const kind = mediaType === undefined ? undefined : bodyKind(mediaType);
 
-  if (!contentType) {
+  if (mediaType === undefined || kind === undefined) {
     return {
       caveat: `This operation sends a ${Object.keys(content).sort().join(" or ")} body, which this tool cannot construct.`,
       properties,
     };
   }
 
-  const kind = encodingKindFor(contentType);
-  const encoding = { contentType, kind };
+  const encoding = { contentType: sentAs(mediaType), kind };
   const required = route.requestBody?.required ?? false;
-  const rawSchema = content[contentType]?.schema;
+  const rawSchema = content[mediaType]?.schema;
   const schema = rawSchema ? normalizer.normalize(rawSchema) : undefined;
 
   if (kind === "text") {
@@ -308,7 +308,7 @@ const buildOutputSchema = (
 
   for (const status of statuses) {
     const content = route.responses[status]?.content;
-    const contentType = content && findJsonContentType(Object.keys(content));
+    const contentType = content && findJsonMediaType(Object.keys(content));
     const raw = contentType ? content?.[contentType]?.schema : undefined;
 
     if (!raw) {
@@ -382,7 +382,9 @@ const parameterInput = (
   parameter: OpenApiParameter,
 ): { json: boolean; schema: unknown } => {
   const content = parameter.content ?? {};
-  const mediaType = parameter.schema ? undefined : findJsonMediaType(content);
+  const mediaType = parameter.schema
+    ? undefined
+    : findJsonMediaType(Object.keys(content));
 
   return mediaType === undefined
     ? { json: false, schema: parameter.schema ?? { type: "string" } }
@@ -587,30 +589,47 @@ const isPropertyMap = (
 ): value is Record<string, OpenApiSchema> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const encodingKindFor = (contentType: string): BodyEncoding["kind"] => {
-  if (contentType === "application/x-www-form-urlencoded") {
+/**
+ * How a request body of `type` is encoded: as JSON, as a form, or as the text
+ * of a text or XML type; or `undefined` for one this module cannot construct.
+ *
+ * Matched as RFC 9110 compares media types, in any case and without their
+ * parameters. Compared as written, `Application/JSON` and
+ * `application/x-www-form-urlencoded; charset=utf-8` were neither, and the
+ * operation got no body argument. A range is not a type a request can be sent
+ * as, so it is none of them, save for `text/*`, which any text is, and which
+ * is sent as `text/plain` (see `sentAs`). Taken as text, `application/*+xml`
+ * went out as the body's `Content-Type`, as `text/*` did.
+ */
+const bodyKind = (type: string): BodyEncoding["kind"] | undefined => {
+  const essence = mediaTypeEssence(type);
+
+  if (isJsonMediaType(type)) {
+    return "json";
+  }
+
+  if (essence === "application/x-www-form-urlencoded") {
     return "form";
   }
 
-  return contentType.startsWith("text/") || contentType.includes("xml")
-    ? "text"
-    : "json";
+  if (
+    essence === "text/*" ||
+    (!essence.includes("*") &&
+      (essence.startsWith("text/") || essence.includes("xml")))
+  ) {
+    return "text";
+  }
+
+  return undefined;
 };
 
 /**
- * The JSON media type in a `content` map, the one that is exactly
+ * The JSON media type among `types`, the one that is exactly
  * `application/json` first; see `isJsonMediaType`.
  */
-const findJsonMediaType = (
-  content: Record<string, unknown>,
-): string | undefined => {
-  const types = Object.keys(content);
-
-  return (
-    types.find((type) => mediaTypeEssence(type) === "application/json") ??
-    types.find(isJsonMediaType)
-  );
-};
+const findJsonMediaType = (types: string[]): string | undefined =>
+  types.find((type) => mediaTypeEssence(type) === "application/json") ??
+  types.find(isJsonMediaType);
 
 /**
  * Whether a media type is JSON: `application/json`, or one with a `+json`
@@ -632,10 +651,6 @@ const isJsonMediaType = (type: string): boolean => {
  */
 const mediaTypeEssence = (type: string): string =>
   type.split(";")[0].trim().toLowerCase();
-
-const findJsonContentType = (available: string[]): string | undefined =>
-  available.find((type) => type === "application/json") ??
-  available.find((type) => /^application\/([\w.+-]+\+)?json\b/.test(type));
 
 /**
  * Whether a schema describes a JSON object, following `$ref`s and accepting a
@@ -671,7 +686,21 @@ const resolvesToObject = (
   return schema.type === "object" || schema.properties !== undefined;
 };
 
+/**
+ * The media type a request body is sent as, of those its operation takes:
+ * JSON first, then a form, then text; see `bodyKind`.
+ */
 const selectContentType = (available: string[]): string | undefined =>
-  findJsonContentType(available) ??
-  available.find((type) => type === "application/x-www-form-urlencoded") ??
-  available.find((type) => type.startsWith("text/") || type.includes("xml"));
+  findJsonMediaType(available) ??
+  available.find((type) => bodyKind(type) === "form") ??
+  available.find((type) => bodyKind(type) === "text");
+
+/**
+ * The `Content-Type` a body of `type` is sent with: `type` as written, but
+ * `text/*` as `text/plain`, a type it covers, since a range is not one a
+ * request can be sent as.
+ */
+const sentAs = (type: string): string =>
+  mediaTypeEssence(type) === "text/*"
+    ? type.replace(/^\s*text\/\*/i, "text/plain")
+    : type;

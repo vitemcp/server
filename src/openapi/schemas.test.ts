@@ -1126,6 +1126,56 @@ describe("request bodies", () => {
       /multipart\/form-data body, which this tool cannot construct/,
     );
   });
+
+  const bindBody = (mediaType: string, schema: Record<string, unknown>) =>
+    bind({
+      openapi: "3.1.0",
+      paths: {
+        "/notes": {
+          post: { requestBody: { content: { [mediaType]: { schema } } } },
+        },
+      },
+    })[0].binding;
+
+  // Compared as written, `Application/JSON` and a form with a charset were
+  // neither, and the operation got no body argument.
+  it.each([
+    ["Application/JSON", "json"],
+    ["application/merge-patch+json; charset=utf-8", "json"],
+    ["application/x-www-form-urlencoded; charset=utf-8", "form"],
+    ["Application/X-WWW-Form-URLEncoded", "form"],
+  ])("reads %s as a %s body", (mediaType, kind) => {
+    const binding = bindBody(mediaType, {
+      properties: { text: { type: "string" } },
+      type: "object",
+    });
+
+    expect(binding.bodyEncoding).toEqual({ contentType: mediaType, kind });
+    expect(Object.keys(binding.inputSchema.properties ?? {})).toEqual(["text"]);
+  });
+
+  // Chosen as written, the range went out as the body's `Content-Type`.
+  it.each([
+    ["text/*", "text/plain"],
+    ["Text/*; charset=utf-8", "text/plain; charset=utf-8"],
+  ])("sends a %s body as %s", (mediaType, contentType) => {
+    const binding = bindBody(mediaType, { type: "string" });
+
+    expect(binding.bodyEncoding).toEqual({ contentType, kind: "text" });
+  });
+
+  it.each([
+    ["application/*+xml", { type: "string" }],
+    ["application/*+json", { type: "object" }],
+    ["application/json-seq", { type: "object" }],
+  ])("cannot construct a %s body", (mediaType, schema) => {
+    const binding = bindBody(mediaType, schema);
+
+    expect(binding.bodyEncoding).toBeUndefined();
+    expect(binding.caveat).toContain(
+      `${mediaType} body, which this tool cannot construct`,
+    );
+  });
 });
 
 describe("read-only properties", () => {
@@ -1437,6 +1487,32 @@ describe("output schemas", () => {
       properties: { id: { type: "integer" } },
       type: "object",
     });
+  });
+
+  it("reads a JSON response's schema in any case and with any parameters", () => {
+    const [{ binding }] = bind(
+      {
+        openapi: "3.0.3",
+        paths: {
+          "/pets": {
+            get: {
+              responses: {
+                "200": {
+                  content: {
+                    "Application/JSON; charset=utf-8": {
+                      schema: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      true,
+    );
+
+    expect(binding.outputSchema).toEqual({ type: "object" });
   });
 
   it("declines an array response, which structured content cannot carry", () => {

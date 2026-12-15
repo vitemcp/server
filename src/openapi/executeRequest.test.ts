@@ -1753,6 +1753,52 @@ describe("building the request", () => {
     ]);
   });
 
+  it.each([
+    ["Application/JSON", { text: "hi" }, '{"text":"hi"}', "Application/JSON"],
+    [
+      "application/x-www-form-urlencoded; charset=utf-8",
+      { text: "hi" },
+      "text=hi",
+      "application/x-www-form-urlencoded; charset=utf-8",
+    ],
+    ["text/*", { body: "hi" }, "hi", "text/plain"],
+  ])("sends a %s body", async (mediaType, args, sentBody, contentType) => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Notes", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/notes": {
+          post: {
+            operationId: "createNote",
+            requestBody: {
+              content: {
+                [mediaType]: {
+                  schema: mediaType.startsWith("text/")
+                    ? { type: "string" }
+                    : {
+                        properties: { text: { type: "string" } },
+                        type: "object",
+                      },
+                },
+              },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    const result = await client.callTool({
+      arguments: args,
+      name: "createNote",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(calls[0].body).toBe(sentBody);
+    expect(calls[0].headers.get("content-type")).toBe(contentType);
+  });
+
   it("form-encodes a body the document declares as form-encoded", async () => {
     const { calls, client } = await withRecordedCalls({
       info: { title: "Auth", version: "1.0.0" },
