@@ -1127,6 +1127,83 @@ describe("request bodies", () => {
     );
   });
 
+  // Without them, a field's array was repeated and its object bracketed
+  // whatever the document said (fastmcp#692).
+  it("records the form fields whose encoding joins their items", () => {
+    const list = { items: { type: "string" }, type: "array" };
+    const [{ binding }] = bind({
+      openapi: "3.1.0",
+      paths: {
+        "/charges": {
+          post: {
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    // A malformed rule is passed over.
+                    broken: null,
+                    color: { style: "pipeDelimited" },
+                    created: { explode: true, style: "deepObject" },
+                    id: { explode: false, style: "form" },
+                    loud: { explode: true, style: "pipeDelimited" },
+                    tags: { style: "form" },
+                    words: { explode: false, style: "spaceDelimited" },
+                  },
+                  schema: {
+                    properties: {
+                      color: list,
+                      created: { type: "object" },
+                      id: list,
+                      loud: list,
+                      tags: list,
+                      words: list,
+                    },
+                    type: "object",
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    } as unknown as OpenApiDocument);
+
+    expect(binding.bodyEncoding).toEqual({
+      contentType: "application/x-www-form-urlencoded",
+      delimited: {
+        color: "pipeDelimited",
+        id: "form",
+        words: "spaceDelimited",
+      },
+      kind: "form",
+    });
+  });
+
+  it("does not read an encoding beside a JSON body", () => {
+    const [{ binding }] = bind({
+      openapi: "3.1.0",
+      paths: {
+        "/charges": {
+          post: {
+            requestBody: {
+              content: {
+                "application/json": {
+                  encoding: { id: { explode: false } },
+                  schema: { properties: { id: { type: "array" } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(binding.bodyEncoding).toEqual({
+      contentType: "application/json",
+      kind: "json",
+    });
+  });
+
   const bindBody = (mediaType: string, schema: Record<string, unknown>) =>
     bind({
       openapi: "3.1.0",

@@ -226,7 +226,7 @@ export const resolveBaseUrl = (
  * value serializes to here.
  */
 const appendFormValue = (
-  form: URLSearchParams,
+  form: QueryPair[],
   name: string,
   value: unknown,
 ): void => {
@@ -265,7 +265,7 @@ const appendFormValue = (
     return;
   }
 
-  form.append(name, String(value));
+  form.push(queryPair(name, String(value)));
 };
 
 const buildBody = (
@@ -306,13 +306,30 @@ const buildBody = (
       return typeof payload === "string" ? payload : JSON.stringify(payload);
     }
 
-    const form = new URLSearchParams();
+    const form: QueryPair[] = [];
+    const delimited = encoding.delimited ?? {};
 
     for (const [name, value] of Object.entries(payload)) {
-      appendFormValue(form, name, value);
+      // A field the body's `encoding` joins into one value is serialized as a
+      // query parameter of its style is, as OpenAPI has it.
+      const style = Object.hasOwn(delimited, name)
+        ? delimited[name]
+        : undefined;
+
+      if (style === undefined) {
+        appendFormValue(form, name, value);
+      } else {
+        appendQueryParameter(
+          form,
+          { explode: false, in: "query", name, style },
+          value,
+        );
+      }
     }
 
-    return form.toString();
+    // A form writes a space as `+`, as `URLSearchParams` does. Every `%20`
+    // came from one, since a `%` of the text itself is `%25`.
+    return toQueryString(form).replaceAll("%20", "+");
   }
 
   return JSON.stringify(payload);

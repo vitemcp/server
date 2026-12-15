@@ -1799,6 +1799,84 @@ describe("building the request", () => {
     expect(calls[0].headers.get("content-type")).toBe(contentType);
   });
 
+  // Without its `encoding`, a field's array was repeated and its object
+  // bracketed whatever the document said, so `id` went as `id=a%2Cb&id=c`
+  // (fastmcp#692).
+  it("joins the items of a form field its encoding delimits", async () => {
+    const list = { items: { type: "string" }, type: "array" };
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Charges", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/charges": {
+          post: {
+            operationId: "createCharge",
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    color: { style: "pipeDelimited" },
+                    created: { explode: true, style: "deepObject" },
+                    id: { explode: false, style: "form" },
+                    words: { style: "spaceDelimited" },
+                  },
+                  schema: {
+                    properties: {
+                      color: list,
+                      created: {
+                        properties: { gte: { type: "integer" } },
+                        type: "object",
+                      },
+                      id: list,
+                      metadata: {
+                        additionalProperties: { type: "string" },
+                        type: "object",
+                      },
+                      tags: list,
+                      toString: list,
+                      words: list,
+                    },
+                    type: "object",
+                  },
+                },
+              },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    const result = await client.callTool({
+      arguments: {
+        color: ["red", "blue"],
+        created: { gte: 1 },
+        id: ["a,b", "c"],
+        metadata: { orderId: "o_1" },
+        tags: ["x", "y"],
+        toString: ["p", "q"],
+        words: ["a b", "c"],
+      },
+      name: "createCharge",
+    });
+
+    expect(result.isError).toBeFalsy();
+    // A field with no `encoding`, or an exploded or `deepObject` one, keeps
+    // the default: repeated, or bracketed.
+    expect(calls[0].body).toBe(
+      [
+        "color=red%7Cblue",
+        "created%5Bgte%5D=1",
+        "id=a%2Cb,c",
+        "metadata%5BorderId%5D=o_1",
+        "tags=x&tags=y",
+        "toString=p&toString=q",
+        "words=a+b+c",
+      ].join("&"),
+    );
+  });
+
   it("form-encodes a body the document declares as form-encoded", async () => {
     const { calls, client } = await withRecordedCalls({
       info: { title: "Auth", version: "1.0.0" },

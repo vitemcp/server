@@ -392,8 +392,11 @@ read as a URL of its own.
   (`metadata[order]=42`, `items[0][price]=p1`), which is what the APIs
   accepting nested form bodies read. A `null` field, array entry or object
   member is left out, as it is in a query, rather than sent as the text `null`;
-  a JSON body keeps its `null`. The request body's `encoding` object is not
-  consulted.
+  a JSON body keeps its `null`. A field the body's `encoding` gives
+  `style: form` with `explode: false`, `spaceDelimited` or `pipeDelimited` is
+  one value instead, its items joined as a query parameter's are:
+  `id=a%2Cb,c`, `color=red%7Cblue`. An exploded or `deepObject` one keeps the
+  default above.
 - **A body on a `GET`** is legal in OpenAPI and rejected by `fetch`, so it is
   left out of the schema rather than advertised and then refused.
 - **No response validation** beyond the optional `outputSchema`.

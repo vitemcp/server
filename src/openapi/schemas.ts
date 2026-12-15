@@ -26,6 +26,11 @@ export type ToolBinding = {
 
 type BodyEncoding = {
   contentType: string;
+  /**
+   * The style of each form field whose items are joined into one value;
+   * see `delimitedFields`.
+   */
+  delimited?: Record<string, string>;
   kind: "form" | "json" | "text";
 };
 
@@ -219,7 +224,13 @@ const describeBody = (
     };
   }
 
-  const encoding = { contentType: sentAs(mediaType), kind };
+  const delimited =
+    kind === "form" ? delimitedFields(content[mediaType]?.encoding) : {};
+  const encoding: BodyEncoding = {
+    contentType: sentAs(mediaType),
+    kind,
+    ...(Object.keys(delimited).length > 0 ? { delimited } : {}),
+  };
   const required = route.requestBody?.required ?? false;
   const rawSchema = content[mediaType]?.schema;
   const schema = rawSchema ? normalizer.normalize(rawSchema) : undefined;
@@ -621,6 +632,44 @@ const bodyKind = (type: string): BodyEncoding["kind"] | undefined => {
   }
 
   return undefined;
+};
+
+/**
+ * The fields of a form body whose `encoding` joins their items into one
+ * value, each with its style: `form` with `explode: false`, joining them with
+ * commas, or `spaceDelimited` or `pipeDelimited`. Without it, a field's array
+ * was repeated and its object bracketed whatever the document said, so
+ * `id: ["a,b", "c"]` went as `id=a%2Cb&id=c` to an API that reads
+ * `id=a%2Cb,c`. A field that is exploded, or `deepObject`, keeps the default
+ * a form body has without an `encoding` (see `appendFormValue`).
+ */
+const delimitedFields = (encoding: unknown): Record<string, string> => {
+  const delimited: Record<string, string> = {};
+
+  if (!isPropertyMap(encoding)) {
+    return delimited;
+  }
+
+  for (const [name, rule] of Object.entries(encoding)) {
+    if (!isPropertyMap(rule)) {
+      continue;
+    }
+
+    const style = typeof rule.style === "string" ? rule.style : "form";
+    const explode =
+      typeof rule.explode === "boolean" ? rule.explode : style === "form";
+
+    if (
+      !explode &&
+      (style === "form" ||
+        style === "spaceDelimited" ||
+        style === "pipeDelimited")
+    ) {
+      delimited[name] = style;
+    }
+  }
+
+  return delimited;
 };
 
 /**
