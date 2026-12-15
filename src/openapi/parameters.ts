@@ -1,6 +1,17 @@
 import type { OpenApiParameter } from "./types.js";
 
 /**
+ * A query parameter: its name, and its value already encoded.
+ *
+ * Encoded as each is added rather than all at once as the query is written,
+ * because an unexploded array or object joins its items with a comma that
+ * has to stay one. Written by `URLSearchParams`, that comma was encoded along
+ * with any inside an item, so `["x,y", "z"]` went as `x%2Cy%2Cz`, which no
+ * server can split back into `x,y` and `z`.
+ */
+export type QueryPair = readonly [name: string, value: string];
+
+/**
  * Serializes parameters the way the OpenAPI `style`/`explode` pair says to.
  *
  * Worth doing properly rather than stringifying: a `tags` array sent as
@@ -10,7 +21,7 @@ import type { OpenApiParameter } from "./types.js";
  * is a default, not the rule.
  */
 export const appendQueryParameter = (
-  query: URLSearchParams,
+  query: QueryPair[],
   parameter: OpenApiParameter,
   given: unknown,
 ): void => {
@@ -28,7 +39,7 @@ export const appendQueryParameter = (
     if (isRecord(value)) {
       for (const [key, entry] of Object.entries(value)) {
         if (entry !== undefined) {
-          query.append(`${name}[${key}]`, stringify(entry));
+          query.push(queryPair(`${name}[${key}]`, stringify(entry)));
         }
       }
     }
@@ -39,7 +50,7 @@ export const appendQueryParameter = (
   if (explode) {
     if (Array.isArray(value)) {
       for (const entry of value) {
-        query.append(name, stringify(entry));
+        query.push(queryPair(name, stringify(entry)));
       }
 
       return;
@@ -48,55 +59,56 @@ export const appendQueryParameter = (
     if (isRecord(value)) {
       for (const [key, entry] of Object.entries(value)) {
         if (entry !== undefined) {
-          query.append(key, stringify(entry));
+          query.push(queryPair(key, stringify(entry)));
         }
       }
 
       return;
     }
 
-    query.append(name, stringify(value));
+    query.push(queryPair(name, stringify(value)));
     return;
   }
 
-  const separator = DELIMITERS[style] ?? ",";
+  // Each item, key and value is encoded on its own and the commas between
+  // them are not, so a comma inside one is not read as another separator:
+  // `x%2Cy,z`. A space or a pipe between them is encoded as one inside an
+  // item is, as it always was.
+  const delimiter = DELIMITERS[style] ?? ",";
+  const separator =
+    delimiter === "," ? delimiter : encodeQueryComponent(delimiter);
+  const items = Array.isArray(value)
+    ? value.map(stringify)
+    : isRecord(value)
+      ? Object.entries(value).flatMap(([key, entry]) =>
+          entry === undefined ? [] : [key, stringify(entry)],
+        )
+      : undefined;
+
+  if (items === undefined) {
+    query.push(queryPair(name, stringify(value)));
+    return;
+  }
 
   // An empty array or object is left out, as it is when exploded. RFC 6570,
   // which OpenAPI's styles are modelled on, treats it as undefined; sent as
   // `tags=`, it would reach the API as a filter for the empty string.
-  if (Array.isArray(value)) {
-    if (value.length > 0) {
-      query.append(name, value.map(stringify).join(separator));
-    }
-
-    return;
+  if (items.length > 0) {
+    query.push([name, items.map(encodeQueryComponent).join(separator)]);
   }
-
-  if (isRecord(value)) {
-    const entries = Object.entries(value).flatMap(([key, entry]) =>
-      entry === undefined ? [] : [key, stringify(entry)],
-    );
-
-    if (entries.length > 0) {
-      query.append(name, entries.join(separator));
-    }
-
-    return;
-  }
-
-  query.append(name, stringify(value));
 };
 
-/**
- * Renders the collected query parameters.
- *
- * `URLSearchParams` writes a space as `+`, which is the form-encoding rule
- * rather than the URL one; OpenAPI's `spaceDelimited` style means a literal
- * space. A `+` that was itself part of a value is already `%2B` by this point,
- * so every remaining one came from a space and can be rewritten safely.
- */
-export const toQueryString = (query: URLSearchParams): string =>
-  query.toString().replaceAll("+", "%20");
+/** A query parameter whose value is one item, encoded whole. */
+export const queryPair = (name: string, value: string): QueryPair => [
+  name,
+  encodeQueryComponent(value),
+];
+
+/** Renders the collected query parameters. */
+export const toQueryString = (query: readonly QueryPair[]): string =>
+  query
+    .map(([name, value]) => `${encodeQueryComponent(name)}=${value}`)
+    .join("&");
 
 /**
  * A cookie parameter as the `name=value` pairs it is sent as. A cookie is in
@@ -184,8 +196,8 @@ export const serializePathParameter = (
 };
 
 /**
- * Serializes a header or cookie parameter. Both default to a comma-joined
- * `simple` form; neither is percent-encoded, since header values are not a URL.
+ * Serializes a header parameter in the comma-joined `simple` style headers
+ * take. It is not percent-encoded, since a header value is not a URL.
  */
 export const serializeSimpleParameter = (
   parameter: OpenApiParameter,
@@ -221,6 +233,16 @@ const DELIMITERS: Record<string, string> = {
   simple: ",",
   spaceDelimited: " ",
 };
+
+/**
+ * Encodes a query parameter's name or value as `URLSearchParams` does, but
+ * with a space as `%20`. `URLSearchParams` writes a space as `+`, which is the
+ * form-encoding rule rather than the URL one; OpenAPI's `spaceDelimited` style
+ * means a literal space. A `+` in the text itself is `%2B` by then, so every
+ * remaining one came from a space.
+ */
+const encodeQueryComponent = (text: string): string =>
+  new URLSearchParams([["", text]]).toString().slice(1).replaceAll("+", "%20");
 
 /**
  * Escapes the characters RFC 6265 forbids in a cookie value, so an argument

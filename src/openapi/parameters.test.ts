@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { QueryPair } from "./parameters.js";
 import type { OpenApiParameter } from "./types.js";
 
 import {
@@ -15,14 +16,20 @@ const parameter = (overrides: Partial<OpenApiParameter>): OpenApiParameter => ({
   ...overrides,
 });
 
-const queryString = (
+/** The query a parameter adds, as it goes on the wire. */
+const encodedQueryString = (
   overrides: Partial<OpenApiParameter>,
   value: unknown,
 ): string => {
-  const query = new URLSearchParams();
+  const query: QueryPair[] = [];
   appendQueryParameter(query, parameter(overrides), value);
-  return decodeURIComponent(toQueryString(query));
+  return toQueryString(query);
 };
+
+const queryString = (
+  overrides: Partial<OpenApiParameter>,
+  value: unknown,
+): string => decodeURIComponent(encodedQueryString(overrides, value));
 
 describe("query parameters", () => {
   it("repeats the key for an array under the default form/explode style", () => {
@@ -31,6 +38,35 @@ describe("query parameters", () => {
 
   it("joins an array with a comma when explode is off", () => {
     expect(queryString({ explode: false }, ["a", "b"])).toBe("tags=a,b");
+  });
+
+  // Encoded with the comma inside an item, the separator could not be told
+  // from it: `x%2Cy%2Cz` (fastmcp#691).
+  it.each<[string, unknown, string]>([
+    ["an array", ["x,y", "z"], "tags=x%2Cy,z"],
+    ["an object's key", { "a,b": "c" }, "tags=a%2Cb,c"],
+    ["an object's value", { a: "b,c" }, "tags=a,b%2Cc"],
+    ["a JSON item", [{ id: [1, 2] }], "tags=%7B%22id%22%3A%5B1%2C2%5D%7D"],
+  ])(
+    "leaves the commas between the items of %s unexploded, not those inside one",
+    (_label, value, expected) => {
+      expect(encodedQueryString({ explode: false }, value)).toBe(expected);
+    },
+  );
+
+  it("encodes a space or pipe between items as one inside an item", () => {
+    expect(encodedQueryString({ style: "spaceDelimited" }, ["a b", "c"])).toBe(
+      "tags=a%20b%20c",
+    );
+    expect(encodedQueryString({ style: "pipeDelimited" }, ["a|b", "c"])).toBe(
+      "tags=a%7Cb%7Cc",
+    );
+  });
+
+  it("encodes the name and every other value whole", () => {
+    expect(encodedQueryString({ name: "a b[c]" }, ["x,y", "1+1"])).toBe(
+      "a%20b%5Bc%5D=x%2Cy&a%20b%5Bc%5D=1%2B1",
+    );
   });
 
   it("uses the delimiter the style names", () => {
@@ -181,7 +217,7 @@ describe("path parameters", () => {
   });
 });
 
-describe("header and cookie parameters", () => {
+describe("header parameters", () => {
   it("comma-joins an array without percent-encoding", () => {
     expect(
       serializeSimpleParameter(parameter({ in: "header" }), ["a b", "c"]),
@@ -205,7 +241,7 @@ describe("header and cookie parameters", () => {
       serializeSimpleParameter(parameter({ in: "header" }), { a: 1, b: null }),
     ).toBe("a,1");
     expect(
-      serializeSimpleParameter(parameter({ explode: true, in: "cookie" }), {
+      serializeSimpleParameter(parameter({ explode: true, in: "header" }), {
         a: 1,
         b: null,
       }),

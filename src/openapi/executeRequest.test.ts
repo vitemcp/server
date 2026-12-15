@@ -229,11 +229,53 @@ describe("building the request", () => {
     });
 
     expect(calls[0].url.toString()).toBe(
-      "https://api.example.test/v1/pets/7?fields=name%2Ctag",
+      "https://api.example.test/v1/pets/7?fields=name,tag",
     );
     expect(calls[0].headers.get("x-trace")).toBe("abc");
     expect(calls[0].headers.get("cookie")).toBe("session=s1");
     expect(calls[0].method).toBe("GET");
+  });
+
+  // Encoded with the commas inside the items, the commas between them could
+  // not be told apart: `fields=x%2Cy%2Cz` (fastmcp#691).
+  it("leaves the commas between unexploded query items as they are", async () => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Pets", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/pets": {
+          get: {
+            operationId: "listPets",
+            parameters: [
+              {
+                explode: false,
+                in: "query",
+                name: "fields",
+                schema: { items: { type: "string" }, type: "array" },
+              },
+              {
+                explode: false,
+                in: "query",
+                name: "color",
+                schema: {
+                  additionalProperties: { type: "string" },
+                  type: "object",
+                },
+              },
+            ],
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    const result = await client.callTool({
+      arguments: { color: { "a,b": "c" }, fields: ["x,y", "z"] },
+      name: "listPets",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(calls[0].url.search).toBe("?color=a%2Cb,c&fields=x%2Cy,z");
   });
 
   it("keeps the server's own path prefix", async () => {

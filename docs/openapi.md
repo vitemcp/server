@@ -245,13 +245,15 @@ schema, which is what the model reads when deciding what to put there.
 `style` and `explode` are honoured: `form` (exploded and not), `spaceDelimited`,
 `pipeDelimited` and `deepObject` for query parameters, `simple`, `label` and
 `matrix` for path parameters, and `form` for cookies. An array sent to an
-operation declaring `explode: false` arrives comma-joined, not repeated. A
-cookie is exploded unless the document says otherwise, as a query parameter
-is: an array is a cookie per item, `color=blue; color=black`, and an object a
-cookie per property, `R=100; G=200`. An empty array or object is left out of
-the query and the cookies, rather than sent as `tags=`. A `null` given for a
-nullable query, header or cookie parameter is left out as well, rather than
-sent as the text `null`, and so is a `null` item or member of one:
+operation declaring `explode: false` arrives comma-joined, not repeated. Each
+item, key and value is encoded on its own and the commas between them are not,
+so `["x,y", "z"]` is sent as `x%2Cy,z`, which a server can split back into the
+two. A cookie is exploded unless the document says otherwise, as a query
+parameter is: an array is a cookie per item, `color=blue; color=black`, and an
+object a cookie per property, `R=100; G=200`. An empty array or object is left
+out of the query and the cookies, rather than sent as `tags=`. A `null` given
+for a nullable query, header or cookie parameter is left out as well, rather
+than sent as the text `null`, and so is a `null` item or member of one:
 `{ gte: 1, lte: null }` is sent as `gte=1`.
 
 `components.schemas` referenced by an operation travel with it as `$defs` —

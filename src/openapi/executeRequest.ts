@@ -11,6 +11,8 @@ import type { ContextualHeaders, HttpRoute, OpenApiServer } from "./types.js";
 import { UserError } from "../ViteMCP.js";
 import {
   appendQueryParameter,
+  type QueryPair,
+  queryPair,
   serializeCookieParameter,
   serializePathParameter,
   serializeSimpleParameter,
@@ -44,7 +46,7 @@ export const executeRequest = async <T extends ViteMCPAuth>(
   const { args, binding, context, route } = options;
 
   const pathValues = new Map<string, string>();
-  const query = new URLSearchParams();
+  const query: QueryPair[] = [];
   const cookies: string[] = [];
   // `Headers` rather than an object, so that a header the operation names
   // `Content-Type` and one this function sets as `content-type` are recognised
@@ -102,11 +104,7 @@ export const executeRequest = async <T extends ViteMCPAuth>(
   }
 
   const configuredQuery = await resolve(options.query, context);
-
-  for (const [name, value] of Object.entries(configuredQuery)) {
-    query.delete(name);
-    query.append(name, value);
-  }
+  const configured = new Set(Object.keys(configuredQuery));
 
   if (cookies.length > 0) {
     setHeader(headers, "cookie", cookies.join("; "));
@@ -127,8 +125,13 @@ export const executeRequest = async <T extends ViteMCPAuth>(
   const url = requestUrl(
     options.baseUrl,
     buildPath(route, pathValues),
-    toQueryString(query),
-    new Set(Object.keys(configuredQuery)),
+    toQueryString([
+      ...query.filter(([name]) => !configured.has(name)),
+      ...Object.entries(configuredQuery).map(([name, value]) =>
+        queryPair(name, value),
+      ),
+    ]),
+    configured,
   );
 
   const response = await options.fetchImpl(url, {
