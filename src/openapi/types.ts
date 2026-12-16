@@ -229,8 +229,11 @@ export type OperationSummary = {
 };
 
 type OpenApiMediaType = {
-  /** How each property of a form body is serialized; see `delimitedFields`. */
-  encoding?: Record<string, { explode?: boolean; style?: string }>;
+  /** How each property of a form body is serialized; see `formFieldStyles`. */
+  encoding?: Record<
+    string,
+    { allowReserved?: boolean; explode?: boolean; style?: string }
+  >;
   schema?: OpenApiSchema;
 };
 

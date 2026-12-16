@@ -28,9 +28,14 @@ type BodyEncoding = {
   contentType: string;
   /**
    * The style of each form field whose items are joined into one value;
-   * see `delimitedFields`.
+   * see `formFieldStyles`.
    */
   delimited?: Record<string, string>;
+  /**
+   * The form fields whose object is a field per property; see
+   * `formFieldStyles`.
+   */
+  exploded?: string[];
   kind: "form" | "json" | "text";
 };
 
@@ -224,12 +229,15 @@ const describeBody = (
     };
   }
 
-  const delimited =
-    kind === "form" ? delimitedFields(content[mediaType]?.encoding) : {};
+  const { delimited, exploded } =
+    kind === "form"
+      ? formFieldStyles(content[mediaType]?.encoding)
+      : { delimited: {}, exploded: [] };
   const encoding: BodyEncoding = {
     contentType: sentAs(mediaType),
     kind,
     ...(Object.keys(delimited).length > 0 ? { delimited } : {}),
+    ...(exploded.length > 0 ? { exploded } : {}),
   };
   const required = route.requestBody?.required ?? false;
   const rawSchema = content[mediaType]?.schema;
@@ -635,23 +643,43 @@ const bodyKind = (type: string): BodyEncoding["kind"] | undefined => {
 };
 
 /**
- * The fields of a form body whose `encoding` joins their items into one
- * value, each with its style: `form` with `explode: false`, joining them with
- * commas, or `spaceDelimited` or `pipeDelimited`. Without it, a field's array
- * was repeated and its object bracketed whatever the document said, so
+ * The fields of a form body whose `encoding` gives them a style other than
+ * the default a field has without one (see `appendFormValue`).
+ *
+ * `delimited` holds those whose items are joined into one value, each with
+ * its style: `form` with `explode: false`, joining them with commas, or
+ * `spaceDelimited` or `pipeDelimited`. Without it, a field's array was
+ * repeated and its object bracketed whatever the document said, so
  * `id: ["a,b", "c"]` went as `id=a%2Cb&id=c` to an API that reads
- * `id=a%2Cb,c`. A field that is exploded, or `deepObject`, keeps the default
- * a form body has without an `encoding` (see `appendFormValue`).
+ * `id=a%2Cb,c`.
+ *
+ * `exploded` holds those in `form` style with `explode: true`, whose object
+ * is a field per property, as it is in a query: `filter: { active: false }`
+ * is `active=false`. Bracketed, it went as `filter[active]=false`, which an
+ * API reading `active` never sees.
+ *
+ * Those are the defaults of an entry setting any of `style`, `explode` and
+ * `allowReserved`, which OpenAPI 3.1.1 reads as a query parameter's. One
+ * setting none describes its field by `contentType` instead, and keeps the
+ * default, as a `deepObject` one does.
  */
-const delimitedFields = (encoding: unknown): Record<string, string> => {
+const formFieldStyles = (
+  encoding: unknown,
+): { delimited: Record<string, string>; exploded: string[] } => {
   const delimited: Record<string, string> = {};
+  const exploded: string[] = [];
 
   if (!isPropertyMap(encoding)) {
-    return delimited;
+    return { delimited, exploded };
   }
 
   for (const [name, rule] of Object.entries(encoding)) {
-    if (!isPropertyMap(rule)) {
+    if (
+      !isPropertyMap(rule) ||
+      (typeof rule.style !== "string" &&
+        typeof rule.explode !== "boolean" &&
+        typeof rule.allowReserved !== "boolean")
+    ) {
       continue;
     }
 
@@ -659,7 +687,9 @@ const delimitedFields = (encoding: unknown): Record<string, string> => {
     const explode =
       typeof rule.explode === "boolean" ? rule.explode : style === "form";
 
-    if (
+    if (style === "form" && explode) {
+      exploded.push(name);
+    } else if (
       !explode &&
       (style === "form" ||
         style === "spaceDelimited" ||
@@ -669,7 +699,7 @@ const delimitedFields = (encoding: unknown): Record<string, string> => {
     }
   }
 
-  return delimited;
+  return { delimited, exploded };
 };
 
 /**

@@ -1175,6 +1175,45 @@ describe("request bodies", () => {
         id: "form",
         words: "spaceDelimited",
       },
+      exploded: ["tags"],
+      kind: "form",
+    });
+  });
+
+  // Bracketed, as a field without an `encoding` is, such a field's object
+  // went as `filter[active]=false` (fastmcp#694).
+  it("records the form fields whose encoding explodes them in form style", () => {
+    const [{ binding }] = bind({
+      openapi: "3.1.0",
+      paths: {
+        "/charges": {
+          post: {
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    both: { explode: true, style: "form" },
+                    deep: { explode: true, style: "deepObject" },
+                    explode: { explode: true },
+                    // Enough for `style` and `explode` to take their defaults.
+                    reserved: { allowReserved: true },
+                    style: { style: "form" },
+                    // None of them: the field is described by its
+                    // `contentType` instead.
+                    typed: { contentType: "application/json" },
+                  },
+                  schema: { type: "object" },
+                },
+              },
+            },
+          },
+        },
+      },
+    } as unknown as OpenApiDocument);
+
+    expect(binding.bodyEncoding).toEqual({
+      contentType: "application/x-www-form-urlencoded",
+      exploded: ["both", "explode", "reserved", "style"],
       kind: "form",
     });
   });

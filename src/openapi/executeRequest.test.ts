@@ -1862,8 +1862,8 @@ describe("building the request", () => {
     });
 
     expect(result.isError).toBeFalsy();
-    // A field with no `encoding`, or an exploded or `deepObject` one, keeps
-    // the default: repeated, or bracketed.
+    // A field with no `encoding`, or a `deepObject` one, keeps the default:
+    // repeated, or bracketed.
     expect(calls[0].body).toBe(
       [
         "color=red%7Cblue",
@@ -1873,6 +1873,75 @@ describe("building the request", () => {
         "tags=x&tags=y",
         "toString=p&toString=q",
         "words=a+b+c",
+      ].join("&"),
+    );
+  });
+
+  // Bracketed, as a field without an `encoding` is, `filter` went as
+  // `filter[active]=false&filter[name]=A%26B`, which an API reading `active`
+  // and `name` never sees (fastmcp#694).
+  it("sends each property of a form field its encoding explodes as a field", async () => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Charges", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/charges": {
+          post: {
+            operationId: "createCharge",
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    filter: { explode: true, style: "form" },
+                    ids: { explode: true },
+                    range: { style: "form" },
+                    typed: { contentType: "application/json" },
+                  },
+                  schema: {
+                    properties: {
+                      filter: { type: "object" },
+                      ids: { items: { type: "string" }, type: "array" },
+                      range: { type: "object" },
+                      toString: { type: "object" },
+                      typed: { type: "object" },
+                    },
+                    type: "object",
+                  },
+                },
+              },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    } as unknown as OpenApiDocument);
+
+    const result = await client.callTool({
+      arguments: {
+        filter: { active: false, name: "A&B" },
+        ids: ["p", "q"],
+        range: { gte: 1, lte: null, tags: ["x", "y"], window: { from: 2 } },
+        toString: { label: "t" },
+        typed: { kept: "z" },
+      },
+      name: "createCharge",
+    });
+
+    expect(result.isError).toBeFalsy();
+    // Each property's value is serialized as a field's is, and an array is
+    // repeated as before. A field with no `encoding`, or one setting none of
+    // `style`, `explode` and `allowReserved`, keeps the default.
+    expect(calls[0].body).toBe(
+      [
+        "active=false",
+        "name=A%26B",
+        "ids=p&ids=q",
+        "gte=1",
+        "tags=x&tags=y",
+        "window%5Bfrom%5D=2",
+        "toString%5Blabel%5D=t",
+        "typed%5Bkept%5D=z",
       ].join("&"),
     );
   });

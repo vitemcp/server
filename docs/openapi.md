@@ -395,8 +395,12 @@ read as a URL of its own.
   a JSON body keeps its `null`. A field the body's `encoding` gives
   `style: form` with `explode: false`, `spaceDelimited` or `pipeDelimited` is
   one value instead, its items joined as a query parameter's are:
-  `id=a%2Cb,c`, `color=red%7Cblue`. An exploded or `deepObject` one keeps the
-  default above.
+  `id=a%2Cb,c`, `color=red%7Cblue`. One it gives `style: form` with
+  `explode: true` sends an object as a field per property, as a query parameter
+  does: `filter: { active: false }` is `active=false`, not
+  `filter[active]=false`. Those are the defaults of an entry setting any of
+  `style`, `explode` and `allowReserved`; one setting none, or a `deepObject`
+  one, keeps the default above.
 - **A body on a `GET`** is legal in OpenAPI and rejected by `fetch`, so it is
   left out of the schema rather than advertised and then refused.
 - **No response validation** beyond the optional `outputSchema`.

@@ -308,22 +308,30 @@ const buildBody = (
 
     const form: QueryPair[] = [];
     const delimited = encoding.delimited ?? {};
+    const exploded = encoding.exploded ?? [];
 
     for (const [name, value] of Object.entries(payload)) {
-      // A field the body's `encoding` joins into one value is serialized as a
-      // query parameter of its style is, as OpenAPI has it.
+      // A field the body's `encoding` gives a style is serialized as a query
+      // parameter of that style would be, as OpenAPI has it.
       const style = Object.hasOwn(delimited, name)
         ? delimited[name]
         : undefined;
 
-      if (style === undefined) {
-        appendFormValue(form, name, value);
-      } else {
+      if (style !== undefined) {
         appendQueryParameter(
           form,
           { explode: false, in: "query", name, style },
           value,
         );
+      } else if (exploded.includes(name) && isRecord(value)) {
+        // An object is then a field per property, each value serialized as a
+        // field's is: a `null` left out, an array repeated, an object
+        // bracketed under the property's name.
+        for (const [key, entry] of Object.entries(value)) {
+          appendFormValue(form, key, entry);
+        }
+      } else {
+        appendFormValue(form, name, value);
       }
     }
 
