@@ -467,7 +467,14 @@ describe("formatCommandFailure", () => {
       reject: false,
     });
 
-    expect(formatCommandFailure(result)).toBe("spawn npx ENOENT");
+    // On Windows, execa runs a command it cannot find through cmd.exe, which
+    // prints its own reason, in the system's language, so only the name is
+    // certain there (fastmcp#697).
+    expect(formatCommandFailure(result)).toEqual(
+      process.platform === "win32"
+        ? expect.stringContaining("npx")
+        : "spawn npx ENOENT",
+    );
   });
 
   it.skipIf(process.platform === "win32")(
