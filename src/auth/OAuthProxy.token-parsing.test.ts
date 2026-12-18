@@ -729,12 +729,15 @@ describe("OAuthProxy - Token Response Parsing", () => {
         );
 
       try {
-        const err = await proxy.handleCallback(callback).catch((e: any) => e);
+        const location = new URL(
+          (await proxy.handleCallback(callback)).headers.get("Location")!,
+        );
 
-        expect(err.name).toBe("OAuthProxyError");
-        expect(err.code).toBe("bad_verification_code");
-        expect(err.description).toBe(
-          "The code passed is incorrect or expired.",
+        // To the client, by redirect, the code kept in the description
+        // (fastmcp#701).
+        expect(location.searchParams.get("error")).toBe("server_error");
+        expect(location.searchParams.get("error_description")).toBe(
+          "bad_verification_code: The code passed is incorrect or expired.",
         );
       } finally {
         globalThis.fetch = originalFetch;
@@ -845,15 +848,11 @@ describe("OAuthProxy - Token Response Parsing", () => {
     });
 
     describe("an error sent as a form", () => {
-      const paths = [
-        "authorization-code exchange",
-        "passthrough refresh",
-        "token-swap refresh",
-      ] as const;
+      const paths = ["passthrough refresh", "token-swap refresh"] as const;
 
       /**
        * What the proxy throws when the upstream's token endpoint answers
-       * `response` to the request `path` makes of it.
+       * `response` to the refresh `path` makes of it.
        */
       const refusedWith = async (
         path: (typeof paths)[number],
@@ -863,26 +862,64 @@ describe("OAuthProxy - Token Response Parsing", () => {
           ...baseConfig,
           enableTokenSwap: path === "token-swap refresh",
         });
-        let ask: () => Promise<unknown>;
-
-        if (path === "authorization-code exchange") {
-          const callback = await upstreamCallback(proxy);
-          ask = () => proxy.handleCallback(callback);
-        } else {
-          const request = await issueRefreshRequest(proxy, "upstream-refresh");
-          ask = () => proxy.exchangeRefreshToken(request);
-        }
+        const request = await issueRefreshRequest(proxy, "upstream-refresh");
 
         const originalFetch = globalThis.fetch;
         globalThis.fetch = async () => response;
 
         try {
-          return await ask().catch((error: unknown) => error);
+          return await proxy
+            .exchangeRefreshToken(request)
+            .catch((error: unknown) => error);
         } finally {
           globalThis.fetch = originalFetch;
           proxy.destroy();
         }
       };
+
+      // The client hears of it by redirect, the code kept in the description
+      // of a `server_error` (fastmcp#701).
+      it("reaches the client the same as JSON during the authorization-code exchange", async () => {
+        const redirectedWith = async (response: Response) => {
+          const proxy = new OAuthProxy({
+            ...baseConfig,
+            enableTokenSwap: false,
+          });
+          const callback = await upstreamCallback(proxy);
+
+          const originalFetch = globalThis.fetch;
+          globalThis.fetch = async () => response;
+
+          try {
+            const location = new URL(
+              (await proxy.handleCallback(callback)).headers.get("Location")!,
+            );
+
+            return Object.fromEntries(location.searchParams);
+          } finally {
+            globalThis.fetch = originalFetch;
+            proxy.destroy();
+          }
+        };
+        const fields = {
+          error: "bad_verification_code",
+          error_description: "Grant rejected + expired.",
+        };
+
+        const asJson = await redirectedWith(
+          Response.json(fields, { status: 400 }),
+        );
+        const asForm = await redirectedWith(
+          new Response(new URLSearchParams(fields), { status: 400 }),
+        );
+
+        expect(asJson).toMatchObject({
+          error: "server_error",
+          error_description: "bad_verification_code: Grant rejected + expired.",
+          state: "client-state",
+        });
+        expect(asForm).toEqual(asJson);
+      });
 
       describe.each(paths)("during the %s", (path) => {
         it.each<{ fields: Record<string, string>; label: string }>([

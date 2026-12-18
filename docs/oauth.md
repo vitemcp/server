@@ -57,6 +57,14 @@ URI the client registered, with the client's own `state` and `iss` (RFC 6749
 up to fit. A callback whose `state` names no live transaction is answered with
 the error as JSON, and nothing is sent to any client.
 
+A code that cannot be redeemed in step 5 ends the flow the same way, whether the
+provider refuses it or the exchange fails on the way. Its token endpoint's error
+codes are not ones an authorization response may carry, so the client gets
+`server_error`, the provider's code leading the description
+(`invalid_grant: Code expired`); a token `tokenVerifier` refuses is
+`access_denied`. A failure of the proxy's own is logged on the server and sent
+as a bare `server_error`.
+
 Only `S256` is accepted. `plain` makes the challenge and the verifier the same
 value, so the secret that redeems an authorization code ends up in browser
 history, referrer headers and proxy logs — RFC 7636 §4.2 requires S256 of any

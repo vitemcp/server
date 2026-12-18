@@ -261,11 +261,20 @@ describe("OAuth router", () => {
           `/oauth/callback?code=c&state=${encodeURIComponent(state)}`,
         );
 
-        expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({
-          error: "bad_verification_code",
-          error_description: "The code passed is incorrect or expired.",
-        });
+        const location = new URL(response.headers.get("Location")!);
+
+        // To the client, which waits on its redirect, as `server_error`: a
+        // token endpoint's code is no authorization response error
+        // (fastmcp#701).
+        expect(response.status).toBe(302);
+        expect(location.origin + location.pathname).toBe(
+          "https://client.example.com/callback",
+        );
+        expect(location.searchParams.get("error")).toBe("server_error");
+        expect(location.searchParams.get("error_description")).toBe(
+          "bad_verification_code: The code passed is incorrect or expired.",
+        );
+        expect(location.searchParams.get("state")).toBe("client-state");
       } finally {
         fetchSpy.mockRestore();
         proxy.destroy();

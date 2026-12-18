@@ -103,6 +103,31 @@ const relayableError = (
 });
 
 /**
+ * A failure to redeem the provider's code, as the client is sent it. Only
+ * `access_denied`, a token the `tokenVerifier` refused, is an authorization
+ * response error (RFC 6749 §4.1.2.1); a token endpoint's own, such as
+ * `invalid_grant`, means nothing there, so the rest are `server_error`, the
+ * code kept in the description. What is not an `OAuthProxyError` is the
+ * proxy's own failure, and its message stays on the server.
+ */
+const exchangeFailure = (
+  error: unknown,
+): Pick<OAuthError, "error_description" | "error"> => {
+  if (!(error instanceof OAuthProxyError)) {
+    return { error: "server_error" };
+  }
+
+  const code = error.code === "access_denied" ? error.code : "server_error";
+
+  return relayableError(
+    code,
+    [error.code === code ? undefined : error.code, error.description]
+      .filter(Boolean)
+      .join(": "),
+  );
+};
+
+/**
  * Authorization request parameters owned by the proxy. Entries in
  * `extraAuthorizationParams` with these keys are ignored so configuration
  * can never override the security-critical core of the upstream request.
@@ -736,13 +761,30 @@ export class OAuthProxy {
       );
     }
 
-    // A forwarded challenge needs the verifier from the client's token request.
-    const clientCode = await this.generateAuthorizationCode(
-      transaction,
-      transaction.forwardPkce
-        ? { code, scope: transaction.scope }
-        : await this.exchangeUpstreamCode(code, transaction),
-    );
+    let clientCode: string;
+
+    try {
+      // A forwarded challenge needs the verifier from the client's token
+      // request.
+      clientCode = await this.generateAuthorizationCode(
+        transaction,
+        transaction.forwardPkce
+          ? { code, scope: transaction.scope }
+          : await this.exchangeUpstreamCode(code, transaction),
+      );
+    } catch (error) {
+      // The transaction is spent by now and the client is waiting on its
+      // redirect. Answered in the browser instead, a failed exchange left it
+      // waiting for good; it is told as it is told a provider's error.
+      if (!(error instanceof OAuthProxyError)) {
+        console.error(
+          "[ViteMCP] OAuth proxy could not redeem the provider's code:",
+          error,
+        );
+      }
+
+      return this.redirectToClient(transaction, exchangeFailure(error));
+    }
 
     // Redirect to client callback with code
     return this.redirectToClient(transaction, { code: clientCode });

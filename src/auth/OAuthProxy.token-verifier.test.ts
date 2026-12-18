@@ -64,8 +64,8 @@ describe("OAuthProxy tokenVerifier", () => {
     return proxy;
   };
 
-  /** Walks authorize -> upstream -> callback, and redeems the code. */
-  const signIn = async (proxy: OAuthProxy) => {
+  /** Walks authorize -> upstream -> callback. */
+  const authorize = async (proxy: OAuthProxy) => {
     const pkce = PKCEUtils.generatePair("S256");
     const client = await proxy.registerClient({ redirect_uris: [CALLBACK] });
     const authorization = await proxy.authorize({
@@ -82,6 +82,13 @@ describe("OAuthProxy tokenVerifier", () => {
     const callback = await proxy.handleCallback(
       new Request(atUpstream.headers.get("location")!),
     );
+
+    return { callback, client, pkce };
+  };
+
+  /** Walks authorize -> upstream -> callback, and redeems the code. */
+  const signIn = async (proxy: OAuthProxy) => {
+    const { callback, client, pkce } = await authorize(proxy);
     const tokens = await proxy.exchangeAuthorizationCode({
       client_id: client.client_id,
       client_secret: client.client_secret,
@@ -133,12 +140,20 @@ describe("OAuthProxy tokenVerifier", () => {
       tokenVerifier: verifier(() => false, { error: "aud is not this-api" }),
     });
 
+    const { callback } = await authorize(proxy);
+    const location = new URL(callback.headers.get("Location")!);
+
     // RFC 6749 §4.1.2.1: an authorization response refuses with
-    // `access_denied`. The verifier's reason stays on the server.
-    await expect(signIn(proxy)).rejects.toMatchObject({
-      code: "access_denied",
-      description: "Upstream access token failed verification",
-    });
+    // `access_denied`, and reaches the client as its code would have; in the
+    // browser, it left the client waiting (fastmcp#701). The verifier's reason
+    // stays on the server.
+    expect(callback.status).toBe(302);
+    expect(location.origin + location.pathname).toBe(CALLBACK);
+    expect(location.searchParams.has("code")).toBe(false);
+    expect(location.searchParams.get("error")).toBe("access_denied");
+    expect(location.searchParams.get("error_description")).toBe(
+      "Upstream access token failed verification",
+    );
   });
 
   it.each([
