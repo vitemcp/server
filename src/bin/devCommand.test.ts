@@ -11,6 +11,65 @@ import {
   DEV_SERVER_NAME,
 } from "./devCommand.js";
 
+// fastmcp#700
+describe("vitemcp dev", () => {
+  it.each([
+    { args: ["--tool"], error: "--tool requires a single non-empty name" },
+    { args: ["--tool", ""], error: "--tool requires a single non-empty name" },
+    { args: ["-t", "  "], error: "--tool requires a single non-empty name" },
+    {
+      args: ["--tool", "add", "-t", "subtract"],
+      error: "--tool requires a single non-empty name",
+    },
+    {
+      args: ["--tool", "add", "--args", '{"a":1}', "--args", '{"a":2}'],
+      error: "--args takes a single JSON value",
+    },
+  ])("refuses $args before starting anything", async ({ args, error }) => {
+    const result = await execa(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        join(import.meta.dirname, "vitemcp.ts"),
+        "dev",
+        "server.ts",
+        "--verbose",
+        ...args,
+      ],
+      // npx out of reach, should the check ever let a command through.
+      { env: { PATH: "" }, reject: false },
+    );
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(`[ViteMCP Error] ${error}`);
+    expect(result.stdout).not.toContain("Starting server");
+  });
+
+  it("passes a single name and JSON value on to mcp-cli", async () => {
+    const result = await execa(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        join(import.meta.dirname, "vitemcp.ts"),
+        "dev",
+        "server.ts",
+        "--verbose",
+        "--tool",
+        "add",
+        "--args",
+        '{"a":1}',
+      ],
+      // npx cannot start, so the command is printed and goes no further.
+      { env: { PATH: "" }, reject: false },
+    );
+
+    expect(result.stdout).toContain('call-tool dev:add --args {"a":1}');
+    expect(result.stderr).not.toContain("requires a single");
+  });
+});
+
 describe("buildDevCommand", () => {
   it("launches the interactive inspector when no tool is given", () => {
     expect(buildDevCommand({ file: "server.ts" })).toEqual([

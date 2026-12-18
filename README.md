@@ -2206,7 +2206,7 @@ To call a tool non-interactively (for example, in scripts or automated tests), p
 npx @vitemcp/server dev server.ts --tool add --args '{"a":1,"b":2}'
 ```
 
-This prints the tool result as JSON and exits, instead of opening the interactive inspector. `--watch` has no effect in this mode, since the server is started for a single call.
+This prints the tool result as JSON and exits, instead of opening the interactive inspector. `--watch` has no effect in this mode, since the server is started for a single call. `--tool` takes a single non-blank name and `--args` a single JSON value: an empty or repeated one is refused, so a script with an unset variable fails instead of waiting on the inspector.
 
 ### Inspect with `MCP Inspector`
 

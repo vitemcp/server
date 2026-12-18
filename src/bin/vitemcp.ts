@@ -61,6 +61,29 @@ await yargs(hideBin(process.argv))
       let configDir: string | undefined;
 
       try {
+        // yargs reads a flag given no value as "", and one given twice as an
+        // array of both. `--tool "$TOOL"` with TOOL unset opened the
+        // interactive inspector, which a script then waited on for good, and
+        // `--tool add -t subtract` called a tool named `add,subtract`.
+        if (
+          argv.tool !== undefined &&
+          (typeof argv.tool !== "string" || argv.tool.trim() === "")
+        ) {
+          console.error(
+            "[ViteMCP Error] --tool requires a single non-empty name",
+          );
+          process.exitCode = 1;
+          return;
+        }
+
+        // Twice, it reached execa as an array among the arguments, which
+        // refused the whole command for not being made of strings.
+        if (argv.args !== undefined && typeof argv.args !== "string") {
+          console.error("[ViteMCP Error] --args takes a single JSON value");
+          process.exitCode = 1;
+          return;
+        }
+
         if (argv.args !== undefined && !argv.tool) {
           console.error("[ViteMCP Error] --args requires --tool");
           process.exitCode = 1;
