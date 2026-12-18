@@ -158,7 +158,7 @@ export class MemoryTokenStorage implements TokenStorage {
     const keysToDelete: string[] = [];
 
     for (const [key, entry] of this.store.entries()) {
-      if (entry.expiresAt < now) {
+      if (entry.expiresAt <= now) {
         keysToDelete.push(key);
       }
     }
@@ -190,7 +190,7 @@ export class MemoryTokenStorage implements TokenStorage {
       return null;
     }
 
-    if (entry.expiresAt < Date.now()) {
+    if (entry.expiresAt <= Date.now()) {
       this.store.delete(key);
       return null;
     }
@@ -199,7 +199,10 @@ export class MemoryTokenStorage implements TokenStorage {
   }
 
   async save(key: string, value: unknown, ttl?: number): Promise<void> {
-    const expiresAt = ttl ? Date.now() + ttl * 1000 : Number.MAX_SAFE_INTEGER;
+    // Only an absent lifetime is none: 0 is falsy, and an entry saved with it,
+    // which is to say already expired, was kept for good.
+    const expiresAt =
+      ttl === undefined ? Number.MAX_SAFE_INTEGER : Date.now() + ttl * 1000;
 
     this.store.set(key, {
       expiresAt,
@@ -222,7 +225,7 @@ export class MemoryTokenStorage implements TokenStorage {
     const entry = this.store.get(key);
     this.store.delete(key);
 
-    if (!entry || entry.expiresAt < Date.now()) {
+    if (!entry || entry.expiresAt <= Date.now()) {
       return null;
     }
 

@@ -134,7 +134,7 @@ export class DiskStore implements TokenStorage {
         // Check if expired. `force`, so that a concurrent cleanup() removing
         // it first does not read as "not here" and fall through to a stale
         // entry under the legacy name.
-        if (entry.expiresAt < Date.now()) {
+        if (entry.expiresAt <= Date.now()) {
           await rm(filePath, { force: true });
           return null;
         }
@@ -161,7 +161,10 @@ export class DiskStore implements TokenStorage {
     await this.ensureDirectory();
 
     const filePath = this.getFilePath(key);
-    const expiresAt = ttl ? Date.now() + ttl * 1000 : Number.MAX_SAFE_INTEGER;
+    // Only an absent lifetime is none: 0 is falsy, and an entry saved with it,
+    // which is to say already expired, was kept for good.
+    const expiresAt =
+      ttl === undefined ? Number.MAX_SAFE_INTEGER : Date.now() + ttl * 1000;
 
     const entry: StorageEntry = {
       expiresAt,
@@ -254,7 +257,7 @@ export class DiskStore implements TokenStorage {
       const content = await readFile(claimPath, "utf-8");
       const entry: StorageEntry = JSON.parse(content);
 
-      return entry.expiresAt < Date.now() ? null : entry.value;
+      return entry.expiresAt <= Date.now() ? null : entry.value;
     } catch (error) {
       console.error(`Failed to read key ${key}:`, error);
       return null;
@@ -349,7 +352,7 @@ export class DiskStore implements TokenStorage {
           const content = await readFile(filePath, "utf-8");
           const entry: StorageEntry = JSON.parse(content);
 
-          if (entry.expiresAt < now) {
+          if (entry.expiresAt <= now) {
             await rm(filePath);
           }
         } catch (error) {

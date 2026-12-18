@@ -221,6 +221,33 @@ describe("DiskStore", () => {
     store.destroy();
   });
 
+  // 0 is falsy, so it read as no lifetime at all, and an entry saved already
+  // expired was kept for good (fastmcp#703). The clock is held still, so the
+  // entry is read in the very millisecond it expires.
+  it.each([0, -1])(
+    "should expire an entry saved with a TTL of %s at once",
+    async (ttl) => {
+      vi.useFakeTimers({ now: 1_700_000_000_000, toFake: ["Date"] });
+      const store = new DiskStore({ directory: TEST_DIR });
+
+      try {
+        await store.save("read", "value", ttl);
+        await store.save("taken", "value", ttl);
+        await store.save("swept", "value", ttl);
+
+        expect(await store.get("read")).toBeNull();
+        expect(await store.take("taken")).toBeNull();
+
+        await store.cleanup();
+
+        expect(await store.size()).toBe(0);
+      } finally {
+        store.destroy();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   // A sweep is housekeeping: an interval that held the event loop open would
   // stop a process that has nothing else to do from exiting.
   it("should not keep the process alive for its cleanup sweep", () => {

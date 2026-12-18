@@ -57,6 +57,32 @@ describe("MemoryTokenStorage", () => {
       const value = await storage.get("key4");
       expect(value).toBe("value4");
     });
+
+    // 0 is falsy, so it read as no lifetime at all, and a value saved already
+    // expired was kept for good (fastmcp#703). The clock is held still, so the
+    // value is read in the very millisecond it expires.
+    describe("with a TTL of 0 or less", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ now: 1_700_000_000_000, toFake: ["Date"] });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it.each([0, -1])("should expire a value at once: %s", async (ttl) => {
+        await storage.save("read", "value", ttl);
+        await storage.save("taken", "value", ttl);
+        await storage.save("swept", "value", ttl);
+
+        expect(await storage.get("read")).toBeNull();
+        expect(await storage.take("taken")).toBeNull();
+
+        await storage.cleanup();
+
+        expect(storage.size()).toBe(0);
+      });
+    });
   });
 
   describe("delete", () => {
