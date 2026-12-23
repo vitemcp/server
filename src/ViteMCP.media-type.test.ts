@@ -101,6 +101,64 @@ describe("imageContent MIME type", () => {
     });
   });
 
+  // Read as UTF-8, a UTF-16 document was noise, and went out as the
+  // `application/xml` its declaration sniffs as.
+  it.each(["utf-16le", "utf-16be"])(
+    "labels a %s SVG image/svg+xml without changing its bytes",
+    async (encoding) => {
+      const buffer = Buffer.from(
+        `\uFEFF<?xml version="1.0" encoding="UTF-16"?>\n${SVG}`,
+        "utf16le",
+      );
+
+      if (encoding === "utf-16be") {
+        buffer.swap16();
+      }
+
+      const bytes = Buffer.from(buffer);
+
+      expect(await imageContent({ buffer })).toEqual({
+        data: bytes.toString("base64"),
+        mimeType: "image/svg+xml",
+        type: "image",
+      });
+      expect(buffer.equals(bytes)).toBe(true);
+    },
+  );
+
+  it.each(["utf-16le", "utf-16be"])(
+    "keeps a sniffed type for a %s document that is not an SVG",
+    async (encoding) => {
+      const buffer = Buffer.from(
+        '\uFEFF<?xml version="1.0" encoding="UTF-16"?><note/>',
+        "utf16le",
+      );
+
+      if (encoding === "utf-16be") {
+        buffer.swap16();
+      }
+
+      expect((await imageContent({ buffer })).mimeType).not.toBe(
+        "image/svg+xml",
+      );
+    },
+  );
+
+  // An odd length cannot be swapped whole; the last byte is left out of the
+  // check, not the block.
+  it("checks a UTF-16 big-endian buffer of odd length", async () => {
+    const buffer = Buffer.concat([
+      Buffer.from(`\uFEFF${SVG}`, "utf16le").swap16(),
+      Buffer.from([0]),
+    ]);
+
+    expect(await imageContent({ buffer })).toEqual({
+      data: buffer.toString("base64"),
+      mimeType: "image/svg+xml",
+      type: "image",
+    });
+  });
+
   it("labels an SVG read from a path image/svg+xml", async () => {
     const directory = await mkdtemp(join(tmpdir(), "vitemcp-svg-"));
 

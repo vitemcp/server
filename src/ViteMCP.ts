@@ -110,10 +110,32 @@ export class UserError extends UnexpectedStateError {}
 const XML_PROLOG_ITEM =
   /^(?:<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE\s[^[>]*(?:\[[\s\S]*?\])?\s*>)/;
 
+/**
+ * `data` as text, to tell what it is: UTF-16 in the byte order its byte order
+ * mark names, UTF-8 otherwise. Read as UTF-8, a UTF-16 document has a byte of
+ * noise beside each character, so its `<svg>` was never found and it went out
+ * as `application/xml`. Only the check reads this; the bytes go out as they
+ * came.
+ */
+const decodeText = (data: Buffer): string => {
+  if (data[0] === 0xff && data[1] === 0xfe) {
+    return data.toString("utf16le");
+  }
+
+  if (data[0] === 0xfe && data[1] === 0xff) {
+    // Swapped in a copy, since `swap16` works in place, and on an even length.
+    return Buffer.from(data.subarray(0, data.length - (data.length % 2)))
+      .swap16()
+      .toString("utf16le");
+  }
+
+  return data.toString("utf8");
+};
+
 /** Whether `data` is an SVG document: past any prolog, its root is `<svg>`. */
 const isSvg = (data: Buffer): boolean => {
   // `trimStart` drops a byte order mark as well: U+FEFF is whitespace to it.
-  let text = data.toString("utf8").trimStart();
+  let text = decodeText(data).trimStart();
   let item = XML_PROLOG_ITEM.exec(text);
 
   while (item) {
