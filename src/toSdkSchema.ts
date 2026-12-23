@@ -3,6 +3,7 @@ import type { JsonSchema } from "xsschema";
 
 import { mergeObjectIntersections } from "./mergeObjectIntersections.js";
 import { withOwnKeysOnly } from "./ownKeysOnly.js";
+import { withoutRegistryIds } from "./withoutRegistryIds.js";
 
 /**
  * Turns a Standard Schema that carries no JSON Schema into one. Which
@@ -68,6 +69,10 @@ const LENIENT_OPTIONS = new Map<string, Record<string, unknown>>([
  * intersections of objects are merged instead (see `advertisedOutput`), and a
  * native schema with one is advertised from the merged copy.
  *
+ * A Zod schema from before 4.4, converted either way, is advertised without
+ * the `id` it copies in from `.meta({ id })`, which the SDK client refuses to
+ * compile (see `withoutRegistryIds`).
+ *
  * Shared by `ViteMCP` and `EdgeViteMCP`, so what a tool advertises does not
  * depend on which of them serves it. Rejects when `convert` does, when a
  * library refuses a schema even leniently, and for an input schema that does
@@ -92,24 +97,24 @@ export const toSdkSchema = async (
     )["~standard"],
   );
 
+  const withoutIds = (json: JsonSchema): JsonSchema =>
+    standard.vendor === "zod" ? withoutRegistryIds(json) : json;
+
   if (standard.jsonSchema) {
-    const { json, lenient } = nativeJsonSchema(
-      standard.jsonSchema,
-      standard.vendor,
-      io,
-    );
+    const native = nativeJsonSchema(standard.jsonSchema, standard.vendor, io);
+    const json = withoutIds(native.json);
 
     assertDescribesArguments(json, io);
 
     const advertised =
       io === "output" ? advertisedOutput(json, standard.vendor) : json;
 
-    return lenient || advertised !== json
+    return native.lenient || advertised !== native.json
       ? advertising(standard, advertised)
       : { "~standard": standard };
   }
 
-  const json = await convert(schema as StandardSchemaV1, io);
+  const json = withoutIds(await convert(schema as StandardSchemaV1, io));
 
   assertDescribesArguments(json, io);
 

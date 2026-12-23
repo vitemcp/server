@@ -10,6 +10,7 @@ import { type } from "arktype";
 import * as v from "valibot";
 import { expect, test } from "vitest";
 import { z } from "zod";
+import { z as z43 } from "zod-4-3";
 import { z as z3 } from "zod/v3";
 
 import { runWithTestServer, withoutEnvelope } from "./testHarness.js";
@@ -172,4 +173,61 @@ test("sends UserError extras as the schema parses them", async () => {
     isError: true,
     structuredContent: { n: 4 },
   });
+});
+
+// Zod before 4.4 copies the id of `.meta({ id })` into the JSON Schema, beside
+// the definition it names, and the SDK client refuses to compile a schema with
+// that keyword: it called no tool whose output schema had one.
+test("lists and calls a tool whose Zod 4.3 schemas name definitions with an id", async () => {
+  const warehouse = z43
+    .object({ id: z43.string(), stock: z43.number() })
+    .meta({ examples: [{ id: "w1", stock: 1 }], id: "Warehouse" });
+  const transfer = { from: { id: "w1", stock: 1 }, to: { id: "w2", stock: 2 } };
+  const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+  server.addTool({
+    execute: async () => transfer,
+    name: "transfer",
+    outputSchema: z43
+      .object({ from: warehouse, to: warehouse })
+      .meta({ id: "Transfer" }),
+    parameters: z43.object({ from: warehouse }),
+  });
+
+  let listed: { inputSchema: unknown; outputSchema?: unknown } | undefined;
+  let result: unknown;
+
+  await runWithTestServer({
+    run: async ({ client }) => {
+      [listed] = (await client.listTools()).tools;
+      result = withoutEnvelope(
+        await client.callTool({
+          arguments: { from: transfer.from },
+          name: "transfer",
+        }),
+      );
+    },
+    server,
+  });
+
+  expect(result).toEqual({
+    content: [{ text: JSON.stringify(transfer), type: "text" }],
+    structuredContent: transfer,
+  });
+
+  // Only the keyword goes: the definition keeps its name, which its `$ref`s
+  // point at, and a property or example called `id` stays.
+  for (const advertised of [listed?.inputSchema, listed?.outputSchema]) {
+    expect(advertised).not.toHaveProperty("id");
+    expect(advertised).not.toHaveProperty(["$defs", "Warehouse", "id"]);
+    expect(advertised).toMatchObject({
+      $defs: {
+        Warehouse: {
+          examples: [{ id: "w1", stock: 1 }],
+          properties: { id: { type: "string" } },
+        },
+      },
+      properties: { from: { $ref: "#/$defs/Warehouse" } },
+    });
+  }
 });
