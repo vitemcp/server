@@ -819,6 +819,82 @@ describe("fromOpenAPI, a response that offers alternatives with oneOf", () => {
 });
 
 /**
+ * A success offered in two JSON media types. The request asks for neither, so
+ * the server may answer in either; declared from the first alone, an answer in
+ * the other failed validation, and the call was reported as an error.
+ */
+describe("fromOpenAPI, a success offered in two JSON media types", () => {
+  const summary = "application/vnd.widget.summary+json";
+
+  const callReturning = async (body: unknown, contentType: string) => {
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async () =>
+          Response.json(body, {
+            headers: { "content-type": contentType },
+          })) as unknown as typeof fetch,
+        outputSchema: true,
+        spec: {
+          info: { title: "Widgets", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/widget": {
+              get: {
+                operationId: "getWidget",
+                responses: {
+                  "200": {
+                    content: {
+                      "application/json": {
+                        schema: {
+                          properties: { name: { type: "string" } },
+                          required: ["name"],
+                          type: "object",
+                        },
+                      },
+                      [summary]: {
+                        schema: {
+                          properties: { count: { type: "integer" } },
+                          required: ["count"],
+                          type: "object",
+                        },
+                      },
+                    },
+                    description: "The widget, in full or summed up",
+                  },
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    await client.listTools();
+    const result = await client.callTool({ arguments: {}, name: "getWidget" });
+    await client.close();
+
+    return result;
+  };
+
+  it.each([
+    [{ name: "sprocket" }, "application/json"],
+    [{ count: 3 }, summary],
+  ])("returns an answer in either: %j as %s", async (body, contentType) => {
+    const result = await callReturning(body, contentType);
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual(body);
+  });
+
+  it("still fails an answer that matches neither", async () => {
+    const result = await callReturning({ count: "three" }, summary);
+
+    expect(result.isError).toBe(true);
+  });
+});
+
+/**
  * A type list that names a type twice, as PostHog's document does with
  * `["boolean", "null", "null"]`. Every dialect's meta-schema refuses one, so
  * the tool's input schema failed to compile and every call to the tool failed.

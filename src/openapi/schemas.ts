@@ -311,10 +311,16 @@ const MAX_OUTPUT_SCHEMA_DEFINITIONS = 100;
  * same failure: a 202 answering with the range's shape was checked against the
  * 200's alone.
  *
- * Every success has to qualify, or no schema is declared. MCP requires
- * `structuredContent` to be an object, so a success that is an array, a scalar
- * or empty — a 204 — could not be returned against any schema, and the tool
- * falls back to text, as for an operation that declares no response schema.
+ * So does each JSON media type a success offers: `application/geo+json` beside
+ * `application/ld+json`, say. The request asks for neither, so the server may
+ * answer in either, and declared from the first alone, an answer in the other
+ * failed the same way.
+ *
+ * Every success has to qualify, in each of its JSON media types, or no schema
+ * is declared. MCP requires `structuredContent` to be an object, so a success
+ * that is an array, a scalar or empty — a 204 — could not be returned against
+ * any schema, and the tool falls back to text, as for an operation that
+ * declares no response schema.
  */
 const buildOutputSchema = (
   route: HttpRoute,
@@ -326,23 +332,30 @@ const buildOutputSchema = (
   const alternatives = new Map<string, OpenApiSchema>();
 
   for (const status of statuses) {
-    const content = route.responses[status]?.content;
-    const contentType = content && findJsonMediaType(Object.keys(content));
-    const raw = contentType ? content?.[contentType]?.schema : undefined;
+    const content = route.responses[status]?.content ?? {};
+    const contentTypes = Object.keys(content).filter(isJsonMediaType);
 
-    if (!raw) {
+    if (contentTypes.length === 0) {
       return undefined;
     }
 
-    const schema = normalizer.normalize(raw);
+    for (const contentType of contentTypes) {
+      const raw = content[contentType]?.schema;
 
-    if (!resolvesToObject(schema, normalizer.definitions)) {
-      return undefined;
+      if (!raw) {
+        return undefined;
+      }
+
+      const schema = normalizer.normalize(raw);
+
+      if (!resolvesToObject(schema, normalizer.definitions)) {
+        return undefined;
+      }
+
+      // Keyed by content, so a 200 and a 201 that share a schema, or two media
+      // types of one, declare it once rather than as identical alternatives.
+      alternatives.set(JSON.stringify(schema), schema);
     }
-
-    // Keyed by content, so a 200 and a 201 that share a schema declare it
-    // once rather than as two identical alternatives.
-    alternatives.set(JSON.stringify(schema), schema);
   }
 
   if (alternatives.size === 0) {

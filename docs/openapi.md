@@ -297,10 +297,12 @@ timed-out tool call stops the HTTP request it started.
 
 ### Output schemas
 
-`outputSchema: true` declares each tool's output schema from the operation's
-2xx JSON responses, the `2XX` range included. An operation declaring several —
-a 200 with the result beside a 202 with a job reference, say — accepts a
-response matching any of them.
+`outputSchema: true` declares each tool's output schema from the operation's 2xx
+JSON responses, the `2XX` range included. An operation declaring several — a 200
+with the result beside a 202 with a job reference, say — accepts a response
+matching any of them. So does one whose response comes in several JSON media
+types, such as `application/geo+json` beside `application/ld+json`: the request
+asks for neither, so the server may answer in either.
 
 It is off by default. MCP makes a declared output schema binding and the SDK
 rejects a result that does not validate against it, so on a document whose
@@ -310,7 +312,8 @@ on when the document is generated from the server's own types.
 
 Only object-typed responses get a schema. When any 2xx response is an array, a
 scalar or empty — a 204 — the tool declares none and returns text, since
-structured content could not carry that response.
+structured content could not carry that response. The same goes for any one of a
+response's JSON media types, and for one declared without a schema.
 
 A `writeOnly` property is not required in an output schema, even where the
 schema's `required` lists it: OpenAPI applies that to the request only, and a

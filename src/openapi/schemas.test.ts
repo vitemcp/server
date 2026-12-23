@@ -1766,6 +1766,78 @@ describe("output schemas", () => {
     });
   });
 
+  it("accepts any of the JSON media types a success offers", () => {
+    // The request asks for neither, so the server may answer in either.
+    // Declared from the first alone, an answer in the other failed validation,
+    // and the call was reported as an error.
+    const [{ binding }] = bind(
+      documentResponding({
+        "200": {
+          content: {
+            // A range, which no answer is sent as.
+            "application/*+json": {},
+            "application/json": { schema: requiring("id") },
+            "application/vnd.summary+json": { schema: requiring("count") },
+            // Not JSON.
+            "text/plain": { schema: { type: "string" } },
+          },
+        },
+      }),
+      true,
+    );
+
+    expect(binding.outputSchema).toEqual({
+      anyOf: [requiring("id"), requiring("count")],
+      type: "object",
+    });
+  });
+
+  it("declares a schema a success's media types share once", () => {
+    const map = { schema: { $ref: "#/components/schemas/Map" } };
+    const [{ binding }] = bind(
+      documentResponding(
+        {
+          "200": {
+            content: {
+              "application/geo+json": map,
+              "application/vnd.map+json": map,
+            },
+          },
+        },
+        { Map: requiring("features") },
+      ),
+      true,
+    );
+
+    expect(binding.outputSchema).toEqual({
+      $defs: { Map: requiring("features") },
+      $ref: "#/$defs/Map",
+      type: "object",
+    });
+  });
+
+  it.each<[string, { schema?: OpenApiSchema }]>([
+    ["an array", { schema: { items: { type: "string" }, type: "array" } }],
+    ["declared without a schema", {}],
+  ])(
+    "declines when another of a success's JSON media types is %s",
+    (_, mediaType) => {
+      const [{ binding }] = bind(
+        documentResponding({
+          "200": {
+            content: {
+              "application/json": { schema: requiring("id") },
+              "application/vnd.list+json": mediaType,
+            },
+          },
+        }),
+        true,
+      );
+
+      expect(binding.outputSchema).toBeUndefined();
+    },
+  );
+
   it.each<[string, string, OpenApiResponse]>([
     ["an empty 204", "204", {}],
     ["an empty 2XX range", "2XX", {}],
