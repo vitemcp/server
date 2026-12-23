@@ -17,3 +17,14 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
  */
 export const timerDelay = (ms: number): number =>
   Math.min(Math.ceil(ms), MAX_TIMER_DELAY_MS);
+
+/**
+ * A period for `setInterval`: `ms` as `timerDelay` takes it, or `fallback` for
+ * one that is not a positive number. Node runs an interval of 0, less, or `NaN`
+ * every millisecond, so a token store given 0 swept everything it held a
+ * thousand times a second.
+ */
+export const intervalDelay = (
+  ms: number | undefined,
+  fallback: number,
+): number => timerDelay(ms !== undefined && ms > 0 ? ms : fallback);

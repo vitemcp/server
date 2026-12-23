@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "timers/promises";
 import { expect, test } from "vitest";
 
-import { timerDelay } from "./timerDelay.js";
+import { intervalDelay, timerDelay } from "./timerDelay.js";
 
 test.each([
   { expected: 50, ms: 50 },
@@ -32,3 +32,15 @@ test.each([Infinity, 2 ** 31, 2 ** 32, (0.1 + 0.2) * 1000])(
     expect(signal.aborted).toBe(false);
   },
 );
+
+test.each([
+  { expected: 50, ms: 50 },
+  { expected: 1, ms: 0.5 },
+  { expected: 2 ** 31 - 1, ms: Infinity },
+  { expected: 60_000, ms: undefined },
+  { expected: 60_000, ms: 0 },
+  { expected: 60_000, ms: -1 },
+  { expected: 60_000, ms: Number.NaN },
+])("takes an interval of $ms ms as $expected ms", ({ expected, ms }) => {
+  expect(intervalDelay(ms, 60_000)).toBe(expected);
+});

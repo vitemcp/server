@@ -12,7 +12,7 @@ import {
 
 import type { TokenStorage } from "../types.js";
 
-import { timerDelay } from "../../timerDelay.js";
+import { intervalDelay } from "../../timerDelay.js";
 
 interface StorageEntry {
   expiresAt: number;
@@ -142,11 +142,15 @@ export class MemoryTokenStorage implements TokenStorage {
   private cleanupInterval: NodeJS.Timeout | null = null;
   private store: Map<string, StorageEntry> = new Map();
 
+  /**
+   * @param cleanupIntervalMs - how often expired entries are swept. One that is
+   * not a positive number, such as 0, means the default.
+   */
   constructor(cleanupIntervalMs: number = 60000) {
     // Run cleanup every minute by default
     this.cleanupInterval = setInterval(
       () => void this.cleanup(),
-      timerDelay(cleanupIntervalMs),
+      intervalDelay(cleanupIntervalMs, 60000),
     );
     // Housekeeping only: it must not keep a process alive that has nothing else
     // to do.

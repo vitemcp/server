@@ -18,11 +18,12 @@ import { setTimeout as delay } from "timers/promises";
 
 import type { TokenStorage } from "../types.js";
 
-import { timerDelay } from "../../timerDelay.js";
+import { intervalDelay } from "../../timerDelay.js";
 
 export interface DiskStoreOptions {
   /**
-   * How often to run cleanup (in milliseconds)
+   * How often to run cleanup (in milliseconds). One that is not a positive
+   * number, such as 0, means the default.
    * @default 60000 (1 minute)
    */
   cleanupIntervalMs?: number;
@@ -70,10 +71,10 @@ export class DiskStore implements TokenStorage {
     });
 
     // Start periodic cleanup
-    const cleanupIntervalMs = options.cleanupIntervalMs || 60000;
-    this.cleanupInterval = setInterval(() => {
-      void this.cleanup();
-    }, timerDelay(cleanupIntervalMs));
+    this.cleanupInterval = setInterval(
+      () => void this.cleanup(),
+      intervalDelay(options.cleanupIntervalMs, 60000),
+    );
     // Housekeeping only: it must not keep a process alive that has nothing else
     // to do.
     this.cleanupInterval.unref?.();

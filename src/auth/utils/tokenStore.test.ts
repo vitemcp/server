@@ -115,16 +115,31 @@ describe("MemoryTokenStorage", () => {
     });
 
     // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, so a sweep
-    // meant to run next to never ran in a loop.
-    it("should not sweep in a loop when the interval is past a timer's range", async () => {
-      const longLived = new MemoryTokenStorage(Infinity);
-      const cleanup = vi.spyOn(longLived, "cleanup");
+    // meant to run next to never ran in a loop. So does an interval of 0,
+    // less, or NaN, which is taken as the default instead.
+    it.each([Infinity, 0, -1, Number.NaN])(
+      "should not sweep in a loop for an interval of %s ms",
+      async (cleanupIntervalMs) => {
+        const longLived = new MemoryTokenStorage(cleanupIntervalMs);
+        const cleanup = vi.spyOn(longLived, "cleanup");
 
-      await delay(30);
+        await delay(30);
 
-      expect(cleanup).not.toHaveBeenCalled();
+        expect(cleanup).not.toHaveBeenCalled();
 
-      longLived.destroy();
+        longLived.destroy();
+      },
+    );
+
+    it("should sweep on a short interval as given", async () => {
+      const frequent = new MemoryTokenStorage(5);
+      const cleanup = vi.spyOn(frequent, "cleanup");
+
+      await delay(50);
+
+      expect(cleanup).toHaveBeenCalled();
+
+      frequent.destroy();
     });
   });
 
