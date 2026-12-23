@@ -1947,6 +1947,24 @@ The `cors` option accepts:
 
 The `CorsOptions` type is exported from `vitemcp` for convenience.
 
+#### Origin checks
+
+A browser names the site a page was served from in the `Origin` header of each request the page sends. The MCP endpoint refuses a request from a site it does not allow with a 403, so a page you happen to open cannot use a server running on your machine. Bound to a loopback address — `127.0.0.1`, the default, `localhost` or `::1` — every other route refuses one too: custom routes, the health check and the OAuth endpoints. Pages served from `localhost`, `127.0.0.1` and `[::1]` are allowed there, and a request with no `Origin` header, as anything but a browser sends, is answered.
+
+`allowedOrigins` replaces the allowed list. It takes hostnames, not origins — `app.example.com`, not `https://app.example.com`:
+
+```ts
+server.start({
+  transportType: "httpStream",
+  httpStream: {
+    port: 8080,
+    allowedOrigins: ["localhost", "app.example.com"],
+  },
+});
+```
+
+Bound to any other address, `allowedOrigins` allows no page until you set it, and only the MCP endpoint checks it. Routes you add there may serve pages from other sites, so guarding them is up to you.
+
 ### Custom HTTP Routes
 
 Custom HTTP routes live alongside the MCP endpoint in the same process — REST APIs, webhooks, admin interfaces.
@@ -2001,7 +2019,7 @@ Routes are matched in the order they are registered, allowing you to define spec
 
 #### Public and Protected Routes
 
-Custom Hono routes are public unless you add your own route middleware or authentication checks. For protected custom routes, put your auth logic in a reusable helper and call it from both ViteMCP's `authenticate` option and your Hono route handlers:
+Custom Hono routes are public unless you add your own route middleware or authentication checks. On a loopback address, they still refuse pages from other sites (see [Origin checks](#origin-checks)). For protected custom routes, put your auth logic in a reusable helper and call it from both ViteMCP's `authenticate` option and your Hono route handlers:
 
 ```ts
 import type { Context } from "hono";

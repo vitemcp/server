@@ -774,6 +774,12 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
   #protectedResource: { resource?: unknown } | undefined;
   #resources: Resource<T>[] = [];
   #resourceTemplates: ResourceTemplate<T>[] = [];
+  /**
+   * The hostnames a web page may send a request to any route from, while the
+   * server is bound to a loopback address; `null` when only the MCP endpoint
+   * checks (see `#startHttp`).
+   */
+  #routeOrigins: null | string[] = null;
   #serverState: ServerState = ServerState.Stopped;
   #stdioHandle: null | StdioServerHandle = null;
 
@@ -1055,7 +1061,15 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     options:
       | {
           httpStream: {
-            /** Origins permitted to reach the MCP endpoint (DNS-rebinding guard). */
+            /**
+             * The hostnames a web page may send requests from, as its
+             * `Origin` header names them: `app.example.com`, not
+             * `https://app.example.com` (DNS-rebinding guard). The MCP
+             * endpoint refuses a page from any other with a 403, and on a
+             * loopback address, so does every route. Defaults to
+             * `localhost`, `127.0.0.1` and `[::1]` on a loopback address,
+             * and to none on any other.
+             */
             allowedOrigins?: string[];
             basePath?: string;
             cors?: false | Parameters<typeof cors>[0];
@@ -1120,6 +1134,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     // app; the routes are re-registered by the next `start()`.
     this.#honoApp = this.#freshApp();
     this.#corsMiddleware = null;
+    this.#routeOrigins = null;
 
     for (const server of this.#connectedServers) {
       await server.close().catch(() => {});
@@ -1568,13 +1583,30 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     };
   }
 
-  /** Builds the Hono app with the CORS shim installed ahead of user routes. */
+  /**
+   * Builds the Hono app with the CORS shim, and the origin check after it,
+   * installed ahead of user routes.
+   */
   #freshApp(): Hono {
     const app = new Hono();
 
     app.use("*", (c, next) =>
       this.#corsMiddleware ? this.#corsMiddleware(c, next) : next(),
     );
+
+    // After CORS, as the MCP endpoint's own check is: a preflight is answered,
+    // and the request it clears is the one refused.
+    app.use("*", async (c, next) => {
+      const refused =
+        this.#routeOrigins &&
+        originValidationResponse(c.req.raw, this.#routeOrigins);
+
+      if (refused) {
+        return refused;
+      }
+
+      await next();
+    });
 
     return app;
   }
@@ -1856,6 +1888,14 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         `[ViteMCP warning] no 'allowedOrigins' configured while bound to ${host}; browser origins will be rejected`,
       );
     }
+
+    // Only the MCP endpoint checked, so on a loopback server a page from any
+    // other site reached the rest — custom routes, the health check, the OAuth
+    // endpoints — and, CORS being open to all by default, read what they
+    // answered. There, every route refuses such a page as the endpoint does.
+    // A routable bind is public by choice, and the routes added to it may
+    // serve pages elsewhere, so it is left to its MCP endpoint's check.
+    this.#routeOrigins = isLoopback ? allowedOrigins : null;
 
     // A Hono route, not a pre-routing short-circuit, so CORS covers it.
     // Routing around Hono 405'd every preflight — and this revision makes
