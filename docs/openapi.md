@@ -1,9 +1,9 @@
 # OpenAPI
 
 `fromOpenAPI()` turns an OpenAPI 3.x document into a ViteMCP server, one tool
-per operation. Parameters and the request body are flattened into a single
-argument list, `$ref`s are resolved, and each tool calls the real API when
-invoked.
+per `GET`, `POST`, `PUT`, `PATCH` or `DELETE` operation. Parameters and the
+request body are flattened into a single argument list, `$ref`s are resolved,
+and each tool calls the real API when invoked.
 
 This is the complete reference. For the abbreviated version, see
 [Generating a server from OpenAPI](../README.md#generating-a-server-from-openapi)
@@ -392,9 +392,12 @@ read as a URL of its own.
 
 ## Limits
 
-- **Tools only.** Every operation becomes a tool, `GET`s included. There is no
-  resource or resource-template mapping — agent clients call tools far more
-  reliably than they read resources.
+- **Tools only.** Every operation becomes a tool, `GET`s included, but for
+  `HEAD`, `OPTIONS` and `TRACE` ones, which are left out: they ask about a
+  resource or the connection rather than act on it, so a tool made from one
+  would give a model nothing to act on. There is no resource or
+  resource-template mapping — agent clients call tools far more reliably than
+  they read resources.
 - **Request bodies** are `application/json` or a `+json` type,
   `application/x-www-form-urlencoded`, and text or XML (sent as a single `body`
   string), matched in any case and with any parameters:

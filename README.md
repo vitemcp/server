@@ -1509,9 +1509,10 @@ const authProxy = new OAuthProxy({
 
 ### Generating a server from OpenAPI
 
-`fromOpenAPI()` turns an OpenAPI 3.x document into a server, one tool per
-operation. Parameters and the request body are flattened into a single argument
-list, `$ref`s are resolved, and each tool calls the real API when invoked.
+`fromOpenAPI()` turns an OpenAPI 3.x document into a server, one tool per `GET`,
+`POST`, `PUT`, `PATCH` or `DELETE` operation. Parameters and the request body
+are flattened into a single argument list, `$ref`s are resolved, and each tool
+calls the real API when invoked.
 
 ```ts
 import { fromOpenAPI } from "@vitemcp/server/openapi";
