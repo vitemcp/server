@@ -383,6 +383,7 @@ interface OAuthProxyConfig {
   allowedRedirectUriPatterns?: string[];
   allowPlainPkce?: boolean; // default: false
   authorizationCodeTtl?: number; // seconds, default: 300
+  clientIdMetadata?: ClientIdMetadataOptions; // enabled by default
   consentRequired?: boolean; // default: true
   consentSigningKey?: string; // auto-generated if absent
   extraAuthorizationParams?: Record<string, string>;
@@ -391,9 +392,15 @@ interface OAuthProxyConfig {
   scopes?: string[]; // provider-specific defaults
   transactionTtl?: number; // seconds, default: 600
   upstreamIssuer?: string; // when issuer ≠ endpoint origin
+  upstreamRequestTimeoutMs?: number; // milliseconds, default: 10000
+  // default: "client_secret_basic"
+  upstreamTokenEndpointAuthMethod?:
+    | "client_secret_basic"
+    | "client_secret_post";
 
   // Token swap (enabled by default)
   accessTokenTtl?: number; // seconds, when the upstream omits expires_in
+  customClaimsPassthrough?: boolean | CustomClaimsPassthroughConfig; // default: true
   enableTokenSwap?: boolean; // default: true
   jwtSigningKey?: string; // auto-generated if absent
   refreshTokenTtl?: number; // seconds, when the upstream does not say; default: 2592000
@@ -404,6 +411,11 @@ interface OAuthProxyConfig {
   tokenVerifier?: TokenVerifier; // verifies upstream access tokens
 }
 ```
+
+`upstreamTokenEndpointAuthMethod` is how the proxy itself authenticates to the
+upstream's token endpoint: with HTTP Basic, or with `client_id` and
+`client_secret` in the body. `upstreamRequestTimeoutMs` bounds each request to
+that endpoint, for a code and for a refresh alike.
 
 Every key that is "auto-generated if absent" regenerates on restart and differs
 per process. That is fine for development and wrong for anything else — see
