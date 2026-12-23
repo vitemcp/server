@@ -24,6 +24,7 @@ A TypeScript framework for building stateless [MCP](https://glama.ai/mcp) server
   - [Resource templates](#resource-templates)
   - [Embedded Resources](#embedded-resources)
   - [Prompts](#prompts)
+  - [Adding and removing at runtime](#adding-and-removing-at-runtime)
   - [Authentication](#authentication)
   - [Providing Instructions](#providing-instructions)
   - [Server metadata and icons](#server-metadata-and-icons)
@@ -888,6 +889,36 @@ server.addPrompt({
   ],
 });
 ```
+
+### Adding and removing at runtime
+
+You can add or remove tools, resources, resource templates and prompts while the server is running:
+
+```ts
+await server.start({
+  transportType: "httpStream",
+  httpStream: { port: 8080 },
+});
+
+server.addTools([searchTool, exportTool]);
+
+server.removeTool("export");
+```
+
+| Kind               | Add                                           | Remove                                              |
+| ------------------ | --------------------------------------------- | --------------------------------------------------- |
+| Tools              | `addTool`, `addTools`                         | `removeTool`, `removeTools`                         |
+| Resources          | `addResource`, `addResources`                 | `removeResource`, `removeResources`                 |
+| Resource templates | `addResourceTemplate`, `addResourceTemplates` | `removeResourceTemplate`, `removeResourceTemplates` |
+| Prompts            | `addPrompt`, `addPrompts`                     | `removePrompt`, `removePrompts`                     |
+
+- Adding a tool, resource template or prompt under a name that is already registered replaces it. A resource replaces the one with the same `uri` instead, so two resources can share a name.
+- The remove methods take names, resources included: `removeResource("file:///logs/app.log")` does nothing, and `removeResource("Application Logs")` removes that resource along with any other of the same name. Names that are not registered are ignored.
+- `hasTool(name)` tells you whether a tool is registered.
+
+Over HTTP, every add or remove call tells the clients listening through `subscriptions/listen` that the list changed — with the SDK, `client.listen({ toolsListChanged: true })`, or `promptsListChanged` and `resourcesListChanged`. A plural method sends one notification for the whole batch. A client connected over stdio is not told.
+
+A client learns which kinds the server offers when it connects, so one that connected while the server had no resources neither sees resources added later nor hears about them. Register one of each kind you intend to add before clients connect, or have them reconnect.
 
 ### Authentication
 
