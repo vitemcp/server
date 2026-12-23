@@ -177,6 +177,10 @@ test("health endpoint returns ok", async () => {
   try {
     const response = await fetch(`http://localhost:${port}/healthz`);
     expect(response.status).toBe(200);
+    // As the README's example shows it.
+    expect(response.headers.get("content-type")).toBe(
+      "text/plain; charset=UTF-8",
+    );
     expect(await response.text()).toBe("healthy");
   } finally {
     await server.stop();
