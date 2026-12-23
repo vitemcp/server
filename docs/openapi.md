@@ -238,9 +238,11 @@ cannot be built without them. A placeholder the document declares no parameter
 for has no argument to fill it, so calling that tool returns an error rather
 than requesting a literal `{petId}`. So does an argument that would fill a whole
 segment with `.` or `..`, which a URL resolves as a step through the path:
-`petId: ".."` on `/pets/{petId}/photos` would otherwise request `/photos`.
-Each parameter's `description` and `deprecated` flag are folded into its
-schema, which is what the model reads when deciding what to put there.
+`petId: ".."` on `/pets/{petId}/photos` would otherwise request `/photos`. Each
+parameter's `description` and `deprecated` flag are folded into its schema,
+which is what the model reads when deciding what to put there. So is a request
+body's `description`, ahead of its schema's own, into the `body` argument that
+carries the body whole.
 
 `style` and `explode` are honoured: `form` (exploded and not), `spaceDelimited`,
 `pipeDelimited` and `deepObject` for query parameters, `simple`, `label` and

@@ -243,8 +243,19 @@ const describeBody = (
   const rawSchema = content[mediaType]?.schema;
   const schema = rawSchema ? normalizer.normalize(rawSchema) : undefined;
 
+  // A request body's `description` lives beside its schema, as a parameter's
+  // does (see `describeParameter`), and like it, never reached the model unless
+  // folded in. Flattened, each argument has a description of its own instead.
+  const description = route.requestBody?.description?.trim()
+    ? route.requestBody.description
+    : undefined;
+  const wholeBody = (whole: OpenApiSchema): BodyProperty => ({
+    required,
+    schema: description ? { ...whole, description } : whole,
+  });
+
   if (kind === "text") {
-    properties.set("body", { required, schema: schema ?? { type: "string" } });
+    properties.set("body", wholeBody(schema ?? { type: "string" }));
     return { encoding, properties, required, wholeBodyKey: "body" };
   }
 
@@ -282,7 +293,7 @@ const describeBody = (
   // alternatives with `anyOf` or `oneOf`, or one that takes keys besides those
   // it names: there is nothing to flatten, so the whole body becomes one
   // argument, validated against all of its schema.
-  properties.set("body", { required, schema });
+  properties.set("body", wholeBody(schema));
 
   return { encoding, properties, required, wholeBodyKey: "body" };
 };

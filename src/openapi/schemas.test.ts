@@ -586,6 +586,82 @@ describe("request bodies", () => {
     });
   });
 
+  /**
+   * A request body's `description` lives beside its schema, as a parameter's
+   * does, and never reached the model unless folded into the argument.
+   */
+  describe("described", () => {
+    const argumentsFor = (
+      requestBody: Record<string, unknown>,
+      schemas: Record<string, OpenApiSchema> = {},
+    ) =>
+      bind({
+        components: { schemas },
+        openapi: "3.1.0",
+        paths: { "/widgets": { post: { requestBody } } },
+      })[0].binding.inputSchema.properties;
+
+    const names = { items: { type: "string" }, type: "array" };
+
+    it("describes the argument that carries the whole body", () => {
+      expect(
+        argumentsFor({ ...jsonBody(names), description: "Names to import." }),
+      ).toEqual({ body: { ...names, description: "Names to import." } });
+    });
+
+    it("describes one that refers to its schema beside the reference", () => {
+      expect(
+        argumentsFor(
+          {
+            ...jsonBody({ $ref: "#/components/schemas/Names" }),
+            description: "Names to import.",
+          },
+          { Names: names },
+        ),
+      ).toEqual({
+        body: { $ref: "#/$defs/Names", description: "Names to import." },
+      });
+    });
+
+    it("describes a text body", () => {
+      expect(
+        argumentsFor({
+          content: { "text/plain": { schema: { type: "string" } } },
+          description: "The note to file.",
+        }),
+      ).toEqual({ body: { description: "The note to file.", type: "string" } });
+    });
+
+    it("prefers it to the schema's own, as a parameter's", () => {
+      expect(
+        argumentsFor({
+          ...jsonBody({ ...names, description: "Widget names." }),
+          description: "Names to import.",
+        }),
+      ).toEqual({ body: { ...names, description: "Names to import." } });
+    });
+
+    it("leaves out a blank one", () => {
+      expect(argumentsFor({ ...jsonBody(names), description: "  " })).toEqual({
+        body: names,
+      });
+    });
+
+    it("leaves a flattened body's arguments their own", () => {
+      const properties = {
+        name: { description: "The widget's name.", type: "string" },
+        tag: { type: "string" },
+      };
+
+      expect(
+        argumentsFor({
+          ...jsonBody({ properties, type: "object" }),
+          description: "The widget to create.",
+        }),
+      ).toEqual(properties);
+    });
+  });
+
   describe("composed", () => {
     const TENANT = {
       properties: { tenant_id: { type: "string" } },

@@ -196,6 +196,7 @@ export type OpenApiRef = { $ref: string };
 
 export type OpenApiRequestBody = {
   content?: Record<string, OpenApiMediaType>;
+  description?: string;
   required?: boolean;
 };
 

@@ -615,6 +615,66 @@ describe("fromOpenAPI, an optional request body", () => {
 });
 
 /**
+ * A request body sent whole, as one argument. Its `description` lives beside
+ * its schema, and left there it never reached `tools/list`: a model had only
+ * the argument's name to tell it what to send.
+ */
+describe("fromOpenAPI, a described request body sent whole", () => {
+  it("advertises the description on its argument", async () => {
+    const sent: unknown[] = [];
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (_input, init) => {
+          sent.push(init?.body);
+
+          return new Response("OK");
+        }) as typeof fetch,
+        spec: {
+          info: { title: "Widgets", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/widgets/import": {
+              post: {
+                operationId: "importWidgets",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: { items: { type: "string" }, type: "array" },
+                    },
+                  },
+                  description: "Names to import.",
+                  required: true,
+                },
+                responses: { "200": { description: "OK" } },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const [tool] = (await client.listTools()).tools;
+    const result = await client.callTool({
+      arguments: { body: ["lamp"] },
+      name: "importWidgets",
+    });
+
+    await client.close();
+
+    expect(tool.inputSchema.properties).toEqual({
+      body: {
+        description: "Names to import.",
+        items: { type: "string" },
+        type: "array",
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(sent).toEqual(['["lamp"]']);
+  });
+});
+
+/**
  * A JSON body composing its schema with `allOf`, `anyOf` or `oneOf` beside the
  * properties it declares itself. Flattened from those alone, the tool sent a
  * body missing what the composition requires, and refused every call that
