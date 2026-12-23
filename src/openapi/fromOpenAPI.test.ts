@@ -1167,3 +1167,94 @@ describe("fromOpenAPI, a deepObject query parameter", () => {
     await client.close();
   });
 });
+
+describe("fromOpenAPI, an integer a number cannot hold", () => {
+  // Beyond 2^53, so parsing rounds the ID to 1234567890123456800.
+  const BODY = '{"id":1234567890123456789,"name":"Rex"}';
+
+  const PET = {
+    properties: {
+      id: { format: "int64", type: "integer" },
+      name: { type: "string" },
+    },
+    type: "object",
+  };
+
+  const petServer = (body: string, schema?: object) =>
+    fromOpenAPI({
+      fetch: (async () =>
+        new Response(body, {
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch,
+      spec: {
+        info: { title: "Pets", version: "1.0.0" },
+        openapi: "3.0.3",
+        paths: {
+          "/pet": {
+            get: {
+              operationId: "getPet",
+              responses: {
+                200: {
+                  description: "OK",
+                  ...(schema && {
+                    content: { "application/json": { schema } },
+                  }),
+                },
+              },
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.com" }],
+      },
+    });
+
+  // The text was written back from the parsed object, naming another pet.
+  it.each([
+    ["without an output schema", undefined],
+    ["with an output schema", PET],
+  ])("sends the body's own text %s", async (_label, schema) => {
+    const client = await connect(await petServer(BODY, schema));
+
+    await client.listTools();
+
+    expect(await client.callTool({ arguments: {}, name: "getPet" })).toEqual({
+      content: [{ text: BODY, type: "text" }],
+      // Parsed, so the ID here is the nearest number.
+      structuredContent: JSON.parse(BODY),
+    });
+
+    await client.close();
+  });
+
+  it("sends the body's own text for an array", async () => {
+    const body = "[1234567890123456789]";
+    const client = await connect(await petServer(body));
+
+    expect(await client.callTool({ arguments: {}, name: "getPet" })).toEqual({
+      content: [{ text: body, type: "text" }],
+    });
+
+    await client.close();
+  });
+
+  it("writes the text from the parsed value when no integer is rounded", async () => {
+    const pet = { id: 42, name: "Rex" };
+    const object = await connect(
+      await petServer(JSON.stringify(pet, null, 4), PET),
+    );
+    const array = await connect(await petServer("[42]"));
+
+    await object.listTools();
+
+    expect(await object.callTool({ arguments: {}, name: "getPet" })).toEqual({
+      content: [{ text: JSON.stringify(pet), type: "text" }],
+      structuredContent: pet,
+    });
+    expect(await array.callTool({ arguments: {}, name: "getPet" })).toEqual({
+      content: [{ text: "[\n  42\n]", type: "text" }],
+    });
+
+    await object.close();
+    await array.close();
+  });
+});

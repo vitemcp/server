@@ -296,6 +296,12 @@ pretty-printed text — MCP's structured content has to be an object. An
 other body comes back as text, truncated at `maxResponseCharacters`
 (1,000,000 by default).
 
+Parsing JSON rounds an integer beyond 2^53, so a response holding one, such as a
+64-bit ID, has its text sent as the API wrote it rather than written back from
+the parsed value, which would turn `1234567890123456789` into
+`1234567890123456800`. Read such a value from the text: `structuredContent`
+still holds the rounded number.
+
 A non-2xx response becomes a tool error carrying the status and the first 2,000
 characters of the body, so the model can react to it rather than the call
 failing outright.

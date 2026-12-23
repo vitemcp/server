@@ -1,5 +1,6 @@
 import type {
   AudioContent,
+  ContentResult,
   Context,
   ImageContent,
   StructuredResult,
@@ -9,6 +10,7 @@ import type { ToolBinding } from "./schemas.js";
 import type { ContextualHeaders, HttpRoute, OpenApiServer } from "./types.js";
 
 import { UserError } from "../ViteMCP.js";
+import { losesIntegerDigits } from "./losesIntegerDigits.js";
 import {
   appendFormValue,
   appendQueryParameter,
@@ -34,6 +36,7 @@ export type ExecuteRequestOptions<T extends ViteMCPAuth> = {
 
 export type ExecuteRequestResult =
   | AudioContent
+  | ContentResult
   | ImageContent
   | string
   | StructuredResult<Record<string, unknown>>;
@@ -464,12 +467,18 @@ const readResponse = async <T extends ViteMCPAuth>(
   const parsed = json
     ? tryParse(text.length <= maxResponseCharacters ? text : undefined)
     : undefined;
+  // Parsing rounds an integer beyond 2^53, as most 64-bit IDs are, so text
+  // written back from the parsed value would name another record, or none.
+  // Such a response's text is the body as the API wrote it.
+  const verbatim = parsed !== undefined && losesIntegerDigits(text);
 
   // A JSON object goes back as structured content, which ViteMCP mirrors as
   // JSON text for clients that ignore it — so nothing is lost, and clients
   // that read it get a value instead of a string to re-parse.
   if (isRecord(parsed)) {
-    return { structuredContent: parsed };
+    return verbatim
+      ? { content: [{ text, type: "text" }], structuredContent: parsed }
+      : { structuredContent: parsed };
   }
 
   if (binding.outputSchema) {
@@ -484,7 +493,7 @@ const readResponse = async <T extends ViteMCPAuth>(
     return `${response.status} ${response.statusText}`.trim();
   }
 
-  return parsed === undefined
+  return parsed === undefined || verbatim
     ? truncate(text, maxResponseCharacters)
     : truncate(JSON.stringify(parsed, null, 2), maxResponseCharacters);
 };
