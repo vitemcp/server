@@ -260,7 +260,9 @@ than sent as the text `null`, and so is a `null` item or member of one:
 object is sent as a form body's field is, an object bracketed under its
 property's name and an array repeated, leaving out a `null` and an empty array:
 `filter: { range: { gte: 2 }, tags: ["a", "b"] }` is sent as
-`range[gte]=2&tags=a&tags=b`.
+`range[gte]=2&tags=a&tags=b`. `deepObject` brackets every level the same way,
+`filter[range][gte]=2`, and sends an array as its name repeated:
+`expand: ["customer", "invoice"]` is sent as `expand=customer&expand=invoice`.
 
 A parameter given as `content` instead of `schema` takes its media type's schema
 when that media type is JSON — `application/json`, or one with a `+json` suffix

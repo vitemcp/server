@@ -138,6 +138,34 @@ describe("query parameters", () => {
     ).toBe("filter[colour]=red");
   });
 
+  // As JSON, `filter[range]={"gte":2}`, a server read it as one string.
+  it("brackets a value nested in a deepObject at every level", () => {
+    expect(
+      queryString(
+        { name: "filter", style: "deepObject" },
+        { empty: [], range: { gte: 2, lte: null }, tags: ["a", null, "b"] },
+      ),
+    ).toBe("filter[range][gte]=2&filter[tags]=a&filter[tags]=b");
+  });
+
+  // Each was left out of the request without a word. Stripe declares its
+  // `expand` lists as deepObject arrays.
+  it.each<[unknown, string]>([
+    [["customer", "invoice"], "expand=customer&expand=invoice"],
+    [
+      [{ price: "p1" }, { price: "p2" }],
+      "expand[0][price]=p1&expand[1][price]=p2",
+    ],
+    ["customer", "expand=customer"],
+  ])(
+    "sends a deepObject parameter given %j rather than leaving it out",
+    (value, expected) => {
+      expect(queryString({ name: "expand", style: "deepObject" }, value)).toBe(
+        expected,
+      );
+    },
+  );
+
   it("skips a parameter with no value", () => {
     expect(queryString({}, undefined)).toBe("");
     expect(queryString({}, null)).toBe("");

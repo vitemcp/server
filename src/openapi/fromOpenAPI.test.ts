@@ -1093,3 +1093,77 @@ describe("fromOpenAPI, an exploded query object with nested values", () => {
     await client.close();
   });
 });
+
+describe("fromOpenAPI, a deepObject query parameter", () => {
+  // A nested value went as JSON, `filter[range]={"gte":2}`, and the array was
+  // left out of the request altogether.
+  it("brackets a nested value and sends an array", async () => {
+    const requested: string[] = [];
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (input) => {
+          requested.push(String(input));
+
+          return new Response("{}", {
+            headers: { "content-type": "application/json" },
+          });
+        }) as typeof fetch,
+        spec: {
+          info: { title: "Charges", version: "1.0.0" },
+          openapi: "3.0.3",
+          paths: {
+            "/charges": {
+              get: {
+                operationId: "listCharges",
+                parameters: [
+                  {
+                    explode: true,
+                    in: "query",
+                    name: "expand",
+                    schema: { items: { type: "string" }, type: "array" },
+                    style: "deepObject",
+                  },
+                  {
+                    explode: true,
+                    in: "query",
+                    name: "created",
+                    schema: {
+                      properties: {
+                        range: {
+                          properties: { gte: { type: "integer" } },
+                          type: "object",
+                        },
+                      },
+                      type: "object",
+                    },
+                    style: "deepObject",
+                  },
+                ],
+                responses: { 200: { description: "OK" } },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: {
+        created: { range: { gte: 2 } },
+        expand: ["customer", "invoice"],
+      },
+      name: "listCharges",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(requested).toHaveLength(1);
+    expect([...new URL(requested[0]).searchParams]).toEqual([
+      ["created[range][gte]", "2"],
+      ["expand", "customer"],
+      ["expand", "invoice"],
+    ]);
+
+    await client.close();
+  });
+});

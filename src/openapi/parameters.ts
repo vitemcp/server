@@ -94,15 +94,14 @@ export const appendQueryParameter = (
 
   const value = withoutNullMembers(given);
 
+  // Sent as a form field is, which brackets an object's members under its
+  // name as OpenAPI has `deepObject` do, and brackets every level below them
+  // too: `filter[range][gte]=2`. As JSON, `filter[range]={"gte":2}`, a nested
+  // value reached a server as one string. And an array is its name repeated,
+  // `expand=customer&expand=invoice`, where anything but an object was left
+  // out of the request without a word. Stripe declares its `expand` lists so.
   if (style === "deepObject") {
-    if (isRecord(value)) {
-      for (const [key, entry] of Object.entries(value)) {
-        if (entry !== undefined) {
-          query.push(queryPair(`${name}[${key}]`, stringify(entry)));
-        }
-      }
-    }
-
+    appendFormValue(query, name, value);
     return;
   }
 
@@ -325,8 +324,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  *
  * Only the members the style itself serializes. A value nested inside one is
  * sent as JSON, where `null` means what it says, except in an exploded `form`
- * object, whose members are fields of their own: their nulls are left out as
- * a form body's are (see `appendFormValue`).
+ * object or a `deepObject` one, whose members are fields of their own: their
+ * nulls are left out as a form body's are (see `appendFormValue`).
  */
 const withoutNullMembers = (value: unknown): unknown => {
   if (Array.isArray(value)) {
