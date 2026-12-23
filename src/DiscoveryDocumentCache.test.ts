@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { type AddressInfo } from "node:net";
 import { setTimeout as delay } from "timers/promises";
 import { expect, test, vi } from "vitest";
 
@@ -450,6 +452,46 @@ test("times out when the upstream discovery endpoint hangs", async () => {
   await expect(cache.get(testUrl)).rejects.toThrow(
     `Failed to fetch discovery document from ${testUrl}: timed out after 50ms`,
   );
+
+  fetchSpy.mockRestore();
+});
+
+// `fetch` resolves once the headers are in, and its signal then bounds the
+// body: a server that sends them and stalls times out during the read.
+test("times out when the discovery document stalls after its headers", async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.write('{"issuer":');
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  try {
+    const { port } = server.address() as AddressInfo;
+    const url = `http://127.0.0.1:${port}/.well-known/openid-configuration`;
+    const cache = new DiscoveryDocumentCache({ timeoutMs: 250 });
+
+    await expect(cache.get(url)).rejects.toThrow(
+      `Failed to fetch discovery document from ${url}: timed out after 250ms`,
+    );
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+  }
+});
+
+test("rethrows a discovery document that is not JSON as it is", async () => {
+  const cache = new DiscoveryDocumentCache();
+  const testUrl = "https://auth.example.com/.well-known/openid-configuration";
+  const fetchSpy = vi
+    .spyOn(global, "fetch")
+    .mockResolvedValueOnce(new Response("<html>"));
+
+  await expect(cache.get(testUrl)).rejects.toThrow(SyntaxError);
 
   fetchSpy.mockRestore();
 });

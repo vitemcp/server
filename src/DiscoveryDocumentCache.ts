@@ -123,12 +123,25 @@ export class DiscoveryDocumentCache {
     generation: number,
     urlGeneration: number,
   ): Promise<unknown> {
-    // fetch fresh document, bounded by the configured timeout
-    let res: Response;
+    // Fetched and read within the configured timeout. The signal goes on
+    // bounding the body once the headers are in, so a server that sent them and
+    // then stalled timed out during the read, and the bare `TimeoutError` that
+    // threw there was what the caller got, with no word of the URL.
+    let data: unknown;
     try {
-      res = await fetch(url, {
+      const res = await fetch(url, {
         signal: AbortSignal.timeout(timerDelay(this.#timeoutMs)),
       });
+
+      if (!res.ok) {
+        await cancelResponseBody(res);
+
+        throw new Error(
+          `Failed to fetch discovery document from ${url}: ${res.status} ${res.statusText}`,
+        );
+      }
+
+      data = await res.json();
     } catch (error) {
       if (
         error instanceof Error &&
@@ -141,15 +154,6 @@ export class DiscoveryDocumentCache {
       throw error;
     }
 
-    if (!res.ok) {
-      await cancelResponseBody(res);
-
-      throw new Error(
-        `Failed to fetch discovery document from ${url}: ${res.status} ${res.statusText}`,
-      );
-    }
-
-    const data = await res.json();
     // calculate expiration time AFTER fetch completes
     const expiresAt = Date.now() + this.#ttl;
 
