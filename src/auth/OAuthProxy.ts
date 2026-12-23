@@ -2140,7 +2140,18 @@ export class OAuthProxy {
     // Default to JSON parsing
     const rawJson = await response.json();
     this.rejectUpstreamError(rawJson);
-    return tokenResponseSchema.parse(rawJson);
+
+    // A provider may send null for a field it has no value for, as Notion does
+    // for `refresh_token`, where RFC 6749 has it left out. Read as left out:
+    // parsed as sent, it failed the whole response, and with it the sign-in or
+    // refresh that asked for it. A null `access_token` is still refused.
+    return tokenResponseSchema.parse(
+      rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
+        ? Object.fromEntries(
+            Object.entries(rawJson).filter(([, value]) => value !== null),
+          )
+        : rawJson,
+    );
   }
 
   /**

@@ -707,6 +707,96 @@ describe("OAuthProxy - Token Response Parsing", () => {
 
       proxy.destroy();
     });
+
+    // RFC 6749 has a provider leave out a field it has no value for; Notion
+    // sends `"refresh_token": null` instead. Parsed as sent, the null failed
+    // the whole response, and the sign-in or refresh that asked for it.
+    it("should read a field sent as null as one left out", async () => {
+      const proxy = new OAuthProxy(baseConfig);
+
+      const tokens = await (proxy as any).parseTokenResponse(
+        Response.json({
+          access_token: "token",
+          expires_in: null,
+          id_token: null,
+          refresh_expires_in: null,
+          refresh_token: null,
+          refresh_token_expires_in: null,
+          scope: null,
+          token_type: null,
+        }),
+      );
+
+      expect(tokens).toEqual({ access_token: "token" });
+
+      proxy.destroy();
+    });
+
+    it("should still refuse a null access_token", async () => {
+      const proxy = new OAuthProxy(baseConfig);
+
+      await expect(
+        (proxy as any).parseTokenResponse(
+          Response.json({ access_token: null, token_type: "bearer" }),
+        ),
+      ).rejects.toThrow();
+
+      proxy.destroy();
+    });
+  });
+
+  it("signs the client in when the provider sends null for what it has no value for", async () => {
+    const proxy = new OAuthProxy(baseConfig);
+    const redirectUri = "http://localhost:3000/callback";
+    const dcr = await proxy.registerClient({ redirect_uris: [redirectUri] });
+    const pkce = PKCEUtils.generatePair("S256");
+    const authorization = await proxy.authorize({
+      client_id: dcr.client_id,
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256",
+      redirect_uri: redirectUri,
+      response_type: "code",
+    });
+    const state = new URL(
+      authorization.headers.get("Location")!,
+    ).searchParams.get("state")!;
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({
+        access_token: "upstream-access-token",
+        expires_in: null,
+        id_token: null,
+        refresh_token: null,
+        scope: null,
+        token_type: "bearer",
+      });
+
+    try {
+      const callback = await proxy.handleCallback(
+        new Request(
+          `https://proxy.example.com/oauth/callback?code=upstream-code&state=${encodeURIComponent(state)}`,
+        ),
+      );
+      const location = new URL(callback.headers.get("Location")!);
+
+      expect(location.searchParams.get("error")).toBeNull();
+
+      const tokens = await proxy.exchangeAuthorizationCode({
+        client_id: dcr.client_id,
+        client_secret: dcr.client_secret,
+        code: location.searchParams.get("code")!,
+        code_verifier: pkce.verifier,
+        grant_type: "authorization_code",
+        redirect_uri: redirectUri,
+      });
+
+      expect(tokens.access_token).toBeTruthy();
+      expect(tokens.refresh_token).toBeUndefined();
+    } finally {
+      globalThis.fetch = originalFetch;
+      proxy.destroy();
+    }
   });
 
   describe("upstream error response handling", () => {

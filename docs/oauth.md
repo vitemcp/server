@@ -495,6 +495,9 @@ upstream does. Without either, a refresh token lasts 30 days. Keycloak's
 `refresh_expires_in: 0`, for an offline token, which has no set lifetime, counts
 as without.
 
+A field of the upstream's token response sent as `null`, as Notion sends
+`refresh_token` when it issues none, counts as left out.
+
 ### Consent
 
 The consent screen is what stops a confused-deputy attack, so it is on by
