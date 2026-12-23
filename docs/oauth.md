@@ -900,10 +900,10 @@ import { JWKSVerifier, OAuthProxy } from "@vitemcp/server/auth";
 const authProxy = new OAuthProxy({
   // …
   tokenVerifier: new JWKSVerifier({
-    audience: process.env.CLIENT_ID!,
-    cacheDuration: 600000, // cache keys 10 minutes (default)
+    audience: process.env.CLIENT_ID!, // checked only when set
+    cacheDuration: 3600000, // cache keys 1 hour (default)
     cooldownDuration: 30000, // min 30s between refetches (default)
-    issuer: "https://provider.com",
+    issuer: "https://provider.com", // checked only when set
     jwksUri: "https://provider.com/.well-known/jwks.json",
   }),
 });
