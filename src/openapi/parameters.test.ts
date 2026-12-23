@@ -84,6 +84,48 @@ describe("query parameters", () => {
     );
   });
 
+  // Each member is a field of its own, so a value nested in one is sent as a
+  // form body's field is. As JSON, `range={"gte":2}` reached a server as one
+  // string, and `tags=["a","b"]` as one tag.
+  it.each([{}, { explode: true }, { style: "form" }])(
+    "expands a value nested in an exploded object as a form field, with %o",
+    (overrides) => {
+      expect(
+        queryString(
+          { ...overrides, name: "filter" },
+          {
+            empty: [],
+            range: { gte: 2, lte: null },
+            status: "open",
+            tags: ["a", null, "b"],
+          },
+        ),
+      ).toBe("range[gte]=2&status=open&tags=a&tags=b");
+    },
+  );
+
+  it("indexes an array of objects nested in an exploded object", () => {
+    expect(
+      queryString(
+        { name: "filter" },
+        { items: [{ price: "p1" }, { price: "p2", quantity: 2 }] },
+      ),
+    ).toBe("items[0][price]=p1&items[1][price]=p2&items[1][quantity]=2");
+  });
+
+  it.each<[Partial<OpenApiParameter>, string]>([
+    [{ explode: false }, 'filter=range,{"gte":2}'],
+    [{ style: "pipeDelimited" }, 'filter=range|{"gte":2}'],
+    [{ style: "spaceDelimited" }, 'filter=range {"gte":2}'],
+  ])(
+    "still sends a value nested in an object joined into one as JSON, with %o",
+    (overrides, expected) => {
+      expect(
+        queryString({ ...overrides, name: "filter" }, { range: { gte: 2 } }),
+      ).toBe(expected);
+    },
+  );
+
   it("flattens an unexploded object into alternating key and value", () => {
     expect(
       queryString({ explode: false, name: "filter" }, { colour: "red" }),

@@ -256,7 +256,11 @@ object a cookie per property, `R=100; G=200`. An empty array or object is left
 out of the query and the cookies, rather than sent as `tags=`. A `null` given
 for a nullable query, header or cookie parameter is left out as well, rather
 than sent as the text `null`, and so is a `null` item or member of one:
-`{ gte: 1, lte: null }` is sent as `gte=1`.
+`{ gte: 1, lte: null }` is sent as `gte=1`. A value nested in an exploded `form`
+object is sent as a form body's field is, an object bracketed under its
+property's name and an array repeated, leaving out a `null` and an empty array:
+`filter: { range: { gte: 2 }, tags: ["a", "b"] }` is sent as
+`range[gte]=2&tags=a&tags=b`.
 
 A parameter given as `content` instead of `schema` takes its media type's schema
 when that media type is JSON — `application/json`, or one with a `+json` suffix

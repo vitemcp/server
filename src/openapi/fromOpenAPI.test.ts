@@ -1017,3 +1017,79 @@ describe("fromOpenAPI, a type list that repeats a member", () => {
     await client.close();
   });
 });
+
+describe("fromOpenAPI, an exploded query object with nested values", () => {
+  // The same object in a form body was already sent this way; in the query,
+  // each nested value went as JSON, `range={"gte":2,"lte":null}`.
+  it("sends each nested value as a form field, not as JSON", async () => {
+    const requested: string[] = [];
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (input) => {
+          requested.push(String(input));
+
+          return new Response("{}", {
+            headers: { "content-type": "application/json" },
+          });
+        }) as typeof fetch,
+        spec: {
+          info: { title: "Widgets", version: "1.0.0" },
+          openapi: "3.0.3",
+          paths: {
+            "/widgets": {
+              get: {
+                operationId: "findWidgets",
+                parameters: [
+                  {
+                    in: "query",
+                    name: "filter",
+                    schema: {
+                      properties: {
+                        empty: { items: { type: "string" }, type: "array" },
+                        range: {
+                          properties: {
+                            gte: { type: "integer" },
+                            lte: { nullable: true, type: "integer" },
+                          },
+                          type: "object",
+                        },
+                        status: { type: "string" },
+                        tags: { items: { type: "string" }, type: "array" },
+                      },
+                      type: "object",
+                    },
+                  },
+                ],
+                responses: { 200: { description: "OK" } },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: {
+        filter: {
+          empty: [],
+          range: { gte: 2, lte: null },
+          status: "open",
+          tags: ["a", "b"],
+        },
+      },
+      name: "findWidgets",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(requested).toHaveLength(1);
+    expect([...new URL(requested[0]).searchParams]).toEqual([
+      ["range[gte]", "2"],
+      ["status", "open"],
+      ["tags", "a"],
+      ["tags", "b"],
+    ]);
+
+    await client.close();
+  });
+});

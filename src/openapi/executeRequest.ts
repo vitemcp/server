@@ -10,6 +10,7 @@ import type { ContextualHeaders, HttpRoute, OpenApiServer } from "./types.js";
 
 import { UserError } from "../ViteMCP.js";
 import {
+  appendFormValue,
   appendQueryParameter,
   type QueryPair,
   queryPair,
@@ -213,59 +214,6 @@ export const resolveBaseUrl = (
 
     return trimSlash(new URL(url, origin).toString());
   }
-};
-
-/**
- * Appends one form-encoded body property, bracketing anything nested.
- *
- * OpenAPI's `style`/`explode` pair only describes flat values, so a nested
- * object has no encoding the specification defines. Sending it as one JSON
- * string is the reading a server never expects: it wants fields. The bracket
- * convention — `metadata[order]=42`, as popularised by Stripe — is what the
- * APIs accepting nested form bodies actually parse, so it is what a nested
- * value serializes to here.
- */
-const appendFormValue = (
-  form: QueryPair[],
-  name: string,
-  value: unknown,
-): void => {
-  // RFC 6570 treats `null` as undefined, and OpenAPI gives a form field the
-  // query's serialization rules, so a null field, entry or member is left out
-  // as it is in a query. A model fills optional arguments with `null`, and
-  // each was sent as the text `null`, which a server reads as that word.
-  if (value === undefined || value === null) {
-    return;
-  }
-
-  if (Array.isArray(value)) {
-    // Its null entries go before indexing, so the entries after one keep
-    // consecutive indices rather than leaving a hole in the array the server
-    // rebuilds.
-    const entries = value.filter((entry) => entry !== null);
-    // A flat array keeps OpenAPI's `explode: true` default and repeats the
-    // key. Indices appear only once an entry is itself nested, where repeating
-    // the key would run every entry's fields together into one.
-    const nested = entries.some(
-      (entry) => typeof entry === "object" && entry !== null,
-    );
-
-    for (const [index, entry] of entries.entries()) {
-      appendFormValue(form, nested ? `${name}[${index}]` : name, entry);
-    }
-
-    return;
-  }
-
-  if (isRecord(value)) {
-    for (const [key, entry] of Object.entries(value)) {
-      appendFormValue(form, `${name}[${key}]`, entry);
-    }
-
-    return;
-  }
-
-  form.push(queryPair(name, String(value)));
 };
 
 const buildBody = (

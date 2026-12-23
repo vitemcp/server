@@ -12,6 +12,65 @@ import type { OpenApiParameter } from "./types.js";
 export type QueryPair = readonly [name: string, value: string];
 
 /**
+ * Appends one form field, bracketing anything nested.
+ *
+ * OpenAPI's `style`/`explode` pair only describes flat values, so a nested
+ * object has no encoding the specification defines. Sending it as one JSON
+ * string is the reading a server never expects: it wants fields. The bracket
+ * convention — `metadata[order]=42`, as popularised by Stripe — is what the
+ * APIs accepting nested form bodies actually parse, so it is what a nested
+ * value serializes to here.
+ *
+ * A member of an exploded `form` query object is a field of its own too, and
+ * is sent the same way, as OpenAPI serializes a form field as a query
+ * parameter of its style. Sent as JSON, `range: { gte: 2 }` went as
+ * `range={"gte":2}`, which a server reads as one string, while a form body
+ * sent the same object as `range[gte]=2`.
+ */
+export const appendFormValue = (
+  form: QueryPair[],
+  name: string,
+  value: unknown,
+): void => {
+  // RFC 6570 treats `null` as undefined, and OpenAPI gives a form field the
+  // query's serialization rules, so a null field, entry or member is left out
+  // as it is in a query. A model fills optional arguments with `null`, and
+  // each was sent as the text `null`, which a server reads as that word.
+  if (value === undefined || value === null) {
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    // Its null entries go before indexing, so the entries after one keep
+    // consecutive indices rather than leaving a hole in the array the server
+    // rebuilds.
+    const entries = value.filter((entry) => entry !== null);
+    // A flat array keeps OpenAPI's `explode: true` default and repeats the
+    // key. Indices appear only once an entry is itself nested, where repeating
+    // the key would run every entry's fields together into one.
+    const nested = entries.some(
+      (entry) => typeof entry === "object" && entry !== null,
+    );
+
+    for (const [index, entry] of entries.entries()) {
+      appendFormValue(form, nested ? `${name}[${index}]` : name, entry);
+    }
+
+    return;
+  }
+
+  if (isRecord(value)) {
+    for (const [key, entry] of Object.entries(value)) {
+      appendFormValue(form, `${name}[${key}]`, entry);
+    }
+
+    return;
+  }
+
+  form.push(queryPair(name, String(value)));
+};
+
+/**
  * Serializes parameters the way the OpenAPI `style`/`explode` pair says to.
  *
  * Worth doing properly rather than stringifying: a `tags` array sent as
@@ -58,9 +117,7 @@ export const appendQueryParameter = (
 
     if (isRecord(value)) {
       for (const [key, entry] of Object.entries(value)) {
-        if (entry !== undefined) {
-          query.push(queryPair(key, stringify(entry)));
-        }
+        appendFormValue(query, key, entry);
       }
 
       return;
@@ -266,8 +323,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * with `null` — `{ gte: 1, lte: null }` — and each such member was sent as the
  * text `null`, a filter on that word.
  *
- * Only the members the style itself serializes: a value nested inside one is
- * sent as JSON, where `null` means what it says.
+ * Only the members the style itself serializes. A value nested inside one is
+ * sent as JSON, where `null` means what it says, except in an exploded `form`
+ * object, whose members are fields of their own: their nulls are left out as
+ * a form body's are (see `appendFormValue`).
  */
 const withoutNullMembers = (value: unknown): unknown => {
   if (Array.isArray(value)) {
