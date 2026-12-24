@@ -1895,7 +1895,7 @@ describe("building the request", () => {
                     filter: { explode: true, style: "form" },
                     ids: { explode: true },
                     range: { style: "form" },
-                    typed: { contentType: "application/json" },
+                    typed: { contentType: "text/plain" },
                   },
                   schema: {
                     properties: {
@@ -1930,8 +1930,9 @@ describe("building the request", () => {
 
     expect(result.isError).toBeFalsy();
     // Each property's value is serialized as a field's is, and an array is
-    // repeated as before. A field with no `encoding`, or one setting none of
-    // `style`, `explode` and `allowReserved`, keeps the default.
+    // repeated as before. A field with no `encoding` keeps the default, and so
+    // does one setting none of `style`, `explode` and `allowReserved` and a
+    // `contentType` that is not JSON.
     expect(calls[0].body).toBe(
       [
         "active=false",
@@ -1944,6 +1945,86 @@ describe("building the request", () => {
         "typed%5Bkept%5D=z",
       ].join("&"),
     );
+  });
+
+  // Bracketed, as a field without a JSON `contentType` is, `address` went as
+  // `address[city]=Oslo`, which an API reading `address` as JSON cannot read
+  // (fastmcp#735).
+  it("sends a form field its encoding gives a JSON content type as JSON text", async () => {
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Customers", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/customers": {
+          post: {
+            operationId: "createCustomer",
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    address: { contentType: "application/json" },
+                    cleared: { contentType: "application/json" },
+                    lines: { contentType: "application/json" },
+                    profile: { contentType: "application/vnd.api+json" },
+                    raw: { contentType: "application/json" },
+                    // `style` set, so OpenAPI ignores `contentType`.
+                    styled: {
+                      contentType: "application/json",
+                      style: "deepObject",
+                    },
+                  },
+                  schema: {
+                    properties: {
+                      address: { type: "object" },
+                      cleared: { type: ["object", "null"] },
+                      lines: { items: {}, type: "array" },
+                      plain: { type: "object" },
+                      profile: { type: "object" },
+                      raw: { type: "string" },
+                      styled: { type: "object" },
+                    },
+                    type: "object",
+                  },
+                },
+              },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    } as unknown as OpenApiDocument);
+
+    const result = await client.callTool({
+      arguments: {
+        address: { city: "Oslo & Bergen", zip: null },
+        cleared: null,
+        lines: [{ sku: "a" }, null, "b", 3],
+        plain: { note: "n" },
+        profile: { tier: "gold" },
+        raw: '{"already":"json"}',
+        styled: { deep: 1 },
+      },
+      name: "createCustomer",
+    });
+
+    expect(result.isError).toBeFalsy();
+
+    const form = new URLSearchParams(calls[0].body);
+
+    // A `null` inside an object is part of its JSON; one in place of the
+    // field or an item is left out, as everywhere in a form.
+    expect(form.getAll("address")).toEqual([
+      '{"city":"Oslo & Bergen","zip":null}',
+    ]);
+    expect(form.has("cleared")).toBe(false);
+    // One value per item, and a string as given, so it is not encoded twice.
+    expect(form.getAll("lines")).toEqual(['{"sku":"a"}', "b", "3"]);
+    expect(form.getAll("profile")).toEqual(['{"tier":"gold"}']);
+    expect(form.getAll("raw")).toEqual(['{"already":"json"}']);
+    // Bracketed, as a field without a JSON `contentType` is.
+    expect(form.get("plain[note]")).toBe("n");
+    expect(form.get("styled[deep]")).toBe("1");
   });
 
   it("form-encodes a body the document declares as form-encoded", async () => {

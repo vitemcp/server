@@ -419,8 +419,12 @@ read as a URL of its own.
   `explode: true` sends an object as a field per property, as a query parameter
   does: `filter: { active: false }` is `active=false`, not
   `filter[active]=false`. Those are the defaults of an entry setting any of
-  `style`, `explode` and `allowReserved`; one setting none, or a `deepObject`
-  one, keeps the default above.
+  `style`, `explode` and `allowReserved`. One setting none is described by its
+  `contentType`, as OpenAPI 3.0.4 and 3.1.1 have it: a JSON one sends the field
+  as JSON text, so `address: { city: "Oslo" }` is `address={"city":"Oslo"}`
+  before percent-encoding, a `null` inside it staying part of the JSON. An array
+  is one such value per item, and a string is sent as given. Any other
+  `contentType`, or a `deepObject` entry, keeps the default above.
 - **A body on a `GET`** is legal in OpenAPI and rejected by `fetch`, so it is
   left out of the schema rather than advertised and then refused.
 - **No response validation** beyond the optional `outputSchema`.

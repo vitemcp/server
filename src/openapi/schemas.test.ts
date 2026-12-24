@@ -1276,7 +1276,7 @@ describe("request bodies", () => {
                     style: { style: "form" },
                     // None of them: the field is described by its
                     // `contentType` instead.
-                    typed: { contentType: "application/json" },
+                    typed: { contentType: "text/plain" },
                   },
                   schema: { type: "object" },
                 },
@@ -1290,6 +1290,54 @@ describe("request bodies", () => {
     expect(binding.bodyEncoding).toEqual({
       contentType: "application/x-www-form-urlencoded",
       exploded: ["both", "explode", "reserved", "style"],
+      kind: "form",
+    });
+  });
+
+  // Bracketed, as a field without an `encoding` is, such a field's object
+  // went as `address[city]=Oslo` to an API reading `address` as JSON
+  // (fastmcp#735).
+  it("records the form fields whose encoding gives them a JSON content type", () => {
+    const [{ binding }] = bind({
+      openapi: "3.1.0",
+      paths: {
+        "/customers": {
+          post: {
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    address: { contentType: "application/json" },
+                    // Any JSON type, in any case and with any parameters.
+                    profile: {
+                      contentType: "Application/Vnd.Api+JSON; charset=utf-8",
+                    },
+                    // A range is not a type a value can be sent as.
+                    range: { contentType: "application/*+json" },
+                    // OpenAPI ignores `contentType` beside any of these.
+                    reserved: {
+                      allowReserved: true,
+                      contentType: "application/json",
+                    },
+                    styled: {
+                      contentType: "application/json",
+                      style: "deepObject",
+                    },
+                    text: { contentType: "text/plain" },
+                  },
+                  schema: { type: "object" },
+                },
+              },
+            },
+          },
+        },
+      },
+    } as unknown as OpenApiDocument);
+
+    expect(binding.bodyEncoding).toEqual({
+      contentType: "application/x-www-form-urlencoded",
+      exploded: ["reserved"],
+      json: ["address", "profile"],
       kind: "form",
     });
   });

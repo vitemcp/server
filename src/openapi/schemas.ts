@@ -36,6 +36,11 @@ type BodyEncoding = {
    * `formFieldStyles`.
    */
   exploded?: string[];
+  /**
+   * The form fields sent as JSON text, their `encoding` giving them a JSON
+   * `contentType`; see `formFieldStyles`.
+   */
+  json?: string[];
   kind: "form" | "json" | "text";
 };
 
@@ -229,15 +234,16 @@ const describeBody = (
     };
   }
 
-  const { delimited, exploded } =
+  const { delimited, exploded, json } =
     kind === "form"
       ? formFieldStyles(content[mediaType]?.encoding)
-      : { delimited: {}, exploded: [] };
+      : { delimited: {}, exploded: [], json: [] };
   const encoding: BodyEncoding = {
     contentType: sentAs(mediaType),
     kind,
     ...(Object.keys(delimited).length > 0 ? { delimited } : {}),
     ...(exploded.length > 0 ? { exploded } : {}),
+    ...(json.length > 0 ? { json } : {}),
   };
   const required = route.requestBody?.required ?? false;
   const rawSchema = content[mediaType]?.schema;
@@ -684,26 +690,44 @@ const bodyKind = (type: string): BodyEncoding["kind"] | undefined => {
  *
  * Those are the defaults of an entry setting any of `style`, `explode` and
  * `allowReserved`, which OpenAPI 3.1.1 reads as a query parameter's. One
- * setting none describes its field by `contentType` instead, and keeps the
- * default, as a `deepObject` one does.
+ * setting none describes its field by `contentType` instead, as OpenAPI 3.0.4
+ * and 3.1.1 have it. `json` holds those whose `contentType` is JSON, whose
+ * value is sent as JSON text: bracketed, `address: { city: "Oslo" }` went as
+ * `address[city]=Oslo` to an API reading `address` as JSON. Any other keeps
+ * the default, as a `deepObject` one does.
  */
 const formFieldStyles = (
   encoding: unknown,
-): { delimited: Record<string, string>; exploded: string[] } => {
+): {
+  delimited: Record<string, string>;
+  exploded: string[];
+  json: string[];
+} => {
   const delimited: Record<string, string> = {};
   const exploded: string[] = [];
+  const json: string[] = [];
 
   if (!isPropertyMap(encoding)) {
-    return { delimited, exploded };
+    return { delimited, exploded, json };
   }
 
   for (const [name, rule] of Object.entries(encoding)) {
+    if (!isPropertyMap(rule)) {
+      continue;
+    }
+
     if (
-      !isPropertyMap(rule) ||
-      (typeof rule.style !== "string" &&
-        typeof rule.explode !== "boolean" &&
-        typeof rule.allowReserved !== "boolean")
+      typeof rule.style !== "string" &&
+      typeof rule.explode !== "boolean" &&
+      typeof rule.allowReserved !== "boolean"
     ) {
+      if (
+        typeof rule.contentType === "string" &&
+        isJsonMediaType(rule.contentType)
+      ) {
+        json.push(name);
+      }
+
       continue;
     }
 
@@ -723,7 +747,7 @@ const formFieldStyles = (
     }
   }
 
-  return { delimited, exploded };
+  return { delimited, exploded, json };
 };
 
 /**

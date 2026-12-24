@@ -260,6 +260,7 @@ const buildBody = (
     const form: QueryPair[] = [];
     const delimited = encoding.delimited ?? {};
     const exploded = encoding.exploded ?? [];
+    const json = encoding.json ?? [];
 
     for (const [name, value] of Object.entries(payload)) {
       // A field the body's `encoding` gives a style is serialized as a query
@@ -274,6 +275,22 @@ const buildBody = (
           { explode: false, in: "query", name, style },
           value,
         );
+      } else if (json.includes(name)) {
+        // A field its `encoding` gives a JSON `contentType` is JSON text, and
+        // an array one per item, as OpenAPI encodes an array field. A string is
+        // sent as given, since it already is the text, and a `null` field or
+        // item is left out, as everywhere in a form; one inside an object is
+        // part of its JSON.
+        for (const item of Array.isArray(value) ? value : [value]) {
+          if (item !== null) {
+            form.push(
+              queryPair(
+                name,
+                typeof item === "string" ? item : JSON.stringify(item),
+              ),
+            );
+          }
+        }
       } else if (exploded.includes(name) && isRecord(value)) {
         // An object is then a field per property, each value serialized as a
         // field's is: a `null` left out, an array repeated, an object

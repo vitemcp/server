@@ -19,7 +19,9 @@ export type QueryPair = readonly [name: string, value: string];
  * string is the reading a server never expects: it wants fields. The bracket
  * convention — `metadata[order]=42`, as popularised by Stripe — is what the
  * APIs accepting nested form bodies actually parse, so it is what a nested
- * value serializes to here.
+ * value serializes to here. A field whose `encoding` gives it a JSON
+ * `contentType` is the exception, its document saying so: `buildBody` sends it
+ * as JSON text.
  *
  * A member of an exploded `form` query object is a field of its own too, and
  * is sent the same way, as OpenAPI serializes a form field as a query
