@@ -514,7 +514,7 @@ The available annotations are:
 | `idempotentHint`  | boolean | `false` | If true, calling the tool repeatedly with the same arguments has no additional effect (only meaningful when `readOnlyHint` is false) |
 | `openWorldHint`   | boolean | `true`  | If true, the tool may interact with an "open world" of external entities                                                             |
 
-These annotations help clients and LLMs better understand how to use the tools and what to expect when calling them.
+These annotations help clients and LLMs better understand how to use the tools and what to expect when calling them. `EdgeViteMCP` tools take the same `annotations`.
 
 ### Resources
 

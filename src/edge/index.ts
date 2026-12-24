@@ -4,7 +4,11 @@
  * Web-standard APIs only. `createMcpHandler` already exposes the
  * `(Request) => Response` shape edge runtimes want; this is a thin wrapper.
  */
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import {
+  createMcpHandler,
+  McpServer,
+  type ToolAnnotations,
+} from "@modelcontextprotocol/server";
 import { StandardSchemaV1 } from "@standard-schema/spec";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
@@ -60,6 +64,11 @@ export interface EdgeResource {
  * Tool definition for EdgeViteMCP
  */
 export interface EdgeTool<TParams = unknown> {
+  /**
+   * Hints about the tool's behaviour, such as `readOnlyHint`, listed with it
+   * in `tools/list` as `ViteMCP` lists them.
+   */
+  annotations?: ToolAnnotations;
   description: string;
   execute: (params: TParams) => Promise<
     | {
@@ -465,6 +474,7 @@ export class EdgeViteMCP {
       server.registerTool(
         tool.name,
         {
+          annotations: tool.annotations,
           description: tool.description,
           inputSchema: schema.inputSchema as never,
         },

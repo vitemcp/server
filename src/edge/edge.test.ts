@@ -155,6 +155,48 @@ describe("EdgeViteMCP", () => {
     expect(tools[0].name).toBe("greet");
   });
 
+  // They were dropped, so a client could not tell a read-only tool on the edge
+  // server from one that deletes, as it could the same tool on `ViteMCP`.
+  it("lists a tool's annotations", async () => {
+    const server = makeServer();
+    const annotations = {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+      title: "Find a user",
+    };
+
+    server.addTool({
+      annotations,
+      description: "Look a user up",
+      execute: async () => "found",
+      name: "find-user",
+      parameters: z.object({}),
+    });
+
+    const body = await call(server, "tools/list");
+    const [tool] = (body.result as { tools: Record<string, unknown>[] }).tools;
+
+    expect(tool.annotations).toEqual(annotations);
+  });
+
+  it("lists a tool without annotations without any", async () => {
+    const server = makeServer();
+
+    server.addTool({
+      description: "Greet someone",
+      execute: async () => "Hello!",
+      name: "greet",
+      parameters: z.object({}),
+    });
+
+    const body = await call(server, "tools/list");
+    const [tool] = (body.result as { tools: Record<string, unknown>[] }).tools;
+
+    expect(tool).not.toHaveProperty("annotations");
+  });
+
   it("should call a tool", async () => {
     const server = makeServer();
 
