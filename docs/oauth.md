@@ -269,6 +269,12 @@ organizational account), `consumers` (personal Microsoft accounts), or a
 specific tenant ID. Common scopes: `openid`, `profile`, `email`, `User.Read`,
 `Mail.Read`.
 
+Entra ID issues a refresh token only when the authorization request asks for
+`offline_access`, and without one a session ends with the upstream access token,
+after about an hour. `AzureProvider` adds it to every request it sends to
+Microsoft, so you don't need to list it in `scopes`, and clients are not offered
+it.
+
 Tenant-scoped providers often return an `iss` that differs from the
 authorization endpoint's origin. If so, set `upstreamIssuer` to the real issuer
 or the RFC 9207 check will reject the callback.
@@ -380,6 +386,7 @@ interface OAuthProxyConfig {
   upstreamTokenEndpoint: string;
 
   // Flow behaviour
+  additionalUpstreamScopes?: string[]; // requested upstream, not advertised
   allowedRedirectUriPatterns?: string[];
   allowPlainPkce?: boolean; // default: false
   authorizationCodeTtl?: number; // seconds, default: 300
@@ -440,7 +447,9 @@ const authProxy = new OAuthProxy({
 
 Core parameters managed by the proxy (`client_id`, `redirect_uri`,
 `response_type`, `state`, `scope`, `code_challenge`, `code_challenge_method`)
-cannot be overridden — entries with those keys are ignored.
+cannot be overridden — entries with those keys are ignored. A scope the proxy
+itself needs, whatever the client asks for, goes in `additionalUpstreamScopes`
+instead: it is added to the scopes sent upstream, and not advertised to clients.
 
 The providers take `extraAuthorizationParams` too. `GoogleProvider` already
 sends `access_type=offline`; what you pass is merged over it.

@@ -39,6 +39,10 @@ export class AzureProvider extends AuthProvider<AzureSession> {
 
   protected createProxy(): OAuthProxy {
     return new OAuthProxy({
+      // Entra ID issues a refresh token only for `offline_access`. Without
+      // one, the session ends with the upstream access token, after about an
+      // hour, and cannot be renewed.
+      additionalUpstreamScopes: ["offline_access"],
       // No fallback default: framework users must explicitly list the URIs
       // they trust. A previous default of ["http://localhost:*", "https://*"]
       // enabled CWE-601 open-redirect / code-theft via /oauth/authorize.

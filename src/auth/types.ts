@@ -234,6 +234,13 @@ export interface OAuthProxyConfig {
    */
   accessTokenTtl?: number;
   /**
+   * Scopes the proxy itself needs from the upstream provider. They are added
+   * to every upstream authorization request, whatever scopes the client asked
+   * for, and are not advertised to clients. Entra ID, for one, issues a
+   * refresh token only for `offline_access`, which `AzureProvider` adds so.
+   */
+  additionalUpstreamScopes?: string[];
+  /**
    * Allow-list of redirect URI patterns accepted by Dynamic Client Registration.
    *
    * A client calling POST /oauth/register must present a `redirect_uri` that

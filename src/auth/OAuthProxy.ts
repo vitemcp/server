@@ -2272,8 +2272,15 @@ export class OAuthProxy {
     authUrl.searchParams.set("response_type", "code");
     authUrl.searchParams.set("state", transaction.id);
 
-    if (transaction.scope.length > 0) {
-      authUrl.searchParams.set("scope", transaction.scope.join(" "));
+    // The proxy's own scopes are added here, on the way upstream, and nowhere
+    // else: a client picks its scopes from those advertised to it, and one
+    // such as `offline_access` is the proxy's to need, not the client's.
+    const scope = new Set(
+      transaction.scope.concat(this.config.additionalUpstreamScopes ?? []),
+    );
+
+    if (scope.size > 0) {
+      authUrl.searchParams.set("scope", [...scope].join(" "));
     }
 
     authUrl.searchParams.set(

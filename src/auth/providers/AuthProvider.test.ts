@@ -73,12 +73,14 @@ const signIn = async <T extends OAuthSession>(
 };
 
 /**
- * The upstream authorization URL a provider's proxy sends a new client on to.
- * Expects `consentRequired: false` and https://client.example.com/* among the
- * allowed redirect URIs.
+ * The upstream authorization URL a provider's proxy sends a new client on to,
+ * when the client asks for `scope`, or names none. Expects
+ * `consentRequired: false` and https://client.example.com/* among the allowed
+ * redirect URIs.
  */
 const upstreamAuthorizationUrl = async (
   provider: Pick<AuthProvider, "getProxy">,
+  scope?: string,
 ): Promise<URL> => {
   const proxy = provider.getProxy();
   const client = await proxy.registerClient({
@@ -90,6 +92,7 @@ const upstreamAuthorizationUrl = async (
     code_challenge_method: "S256",
     redirect_uri: "https://client.example.com/callback",
     response_type: "code",
+    ...(scope && { scope }),
   });
 
   expect(authorization.status).toBe(302);
@@ -456,6 +459,68 @@ describe("AzureProvider", () => {
       "openid",
       "User.Read",
     ]);
+  });
+
+  it("asks Entra ID for offline access, without which it issues no refresh token", async () => {
+    const provider = new AzureProvider({
+      ...baseConfig,
+      allowedRedirectUriPatterns: ["https://client.example.com/*"],
+      consentRequired: false,
+    });
+
+    try {
+      const url = await upstreamAuthorizationUrl(provider);
+
+      expect(url.searchParams.get("scope")).toBe(
+        "openid profile email offline_access",
+      );
+    } finally {
+      provider.destroy();
+    }
+  });
+
+  it("adds offline access to the scopes a client asks for, once", async () => {
+    const provider = new AzureProvider({
+      ...baseConfig,
+      allowedRedirectUriPatterns: ["https://client.example.com/*"],
+      consentRequired: false,
+    });
+
+    try {
+      const asked = await upstreamAuthorizationUrl(
+        provider,
+        "openid User.Read",
+      );
+      const named = await upstreamAuthorizationUrl(
+        provider,
+        "offline_access openid",
+      );
+
+      expect(asked.searchParams.get("scope")).toBe(
+        "openid User.Read offline_access",
+      );
+      expect(named.searchParams.get("scope")).toBe("offline_access openid");
+    } finally {
+      provider.destroy();
+    }
+  });
+
+  // It is the proxy's scope to need, not one for a client to choose.
+  it("does not advertise offline access to clients", () => {
+    const provider = new AzureProvider(baseConfig);
+
+    try {
+      const config = provider.getOAuthConfig();
+
+      expect(config.protectedResource.scopesSupported).not.toContain(
+        "offline_access",
+      );
+      expect(config.authorizationServer.scopesSupported).not.toContain(
+        "offline_access",
+      );
+    } finally {
+      provider.destroy();
+    }
   });
 });
 
