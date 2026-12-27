@@ -810,6 +810,45 @@ describe("OAuthProxy client authentication", () => {
     });
   });
 
+  describe("an upstream that refuses the proxy's own credentials", () => {
+    it.each([
+      { enableTokenSwap: true, error: "invalid_client" },
+      { enableTokenSwap: true, error: "unauthorized_client" },
+      { enableTokenSwap: false, error: "invalid_client" },
+      { enableTokenSwap: false, error: "unauthorized_client" },
+    ])(
+      "answers a refresh with server_error, not $error (token swap: $enableTokenSwap)",
+      async ({ enableTokenSwap, error }) => {
+        const http = serve(makeProxy({ enableTokenSwap }));
+        const { body: client } = await http.register();
+        const credentials = {
+          authorization: basic(client.client_id, client.client_secret!),
+        };
+        const { body: tokens } = await http.redeem(
+          await http.authorizeCode(client.client_id),
+          credentials,
+        );
+
+        // Passed on, the client took it as its own registration refused.
+        upstream.refuseClient({ error, error_description: "Secret expired" });
+        const refused = await http.refresh(tokens.refresh_token, credentials);
+
+        expect(refused.response.status).toBe(400);
+        expect(refused.response.headers.has("www-authenticate")).toBe(false);
+        expect(refused.body).toEqual({
+          error: "server_error",
+          error_description: `Upstream token refresh failed (${error}: Secret expired)`,
+        });
+
+        // The same refresh token works once the upstream takes the proxy's
+        // credentials again.
+        upstream.refuseClient();
+        const retried = await http.refresh(tokens.refresh_token, credentials);
+        expect(retried.response.status).toBe(200);
+      },
+    );
+  });
+
   describe("registration", () => {
     it("records and echoes the requested secret method", async () => {
       const http = serve(makeProxy());

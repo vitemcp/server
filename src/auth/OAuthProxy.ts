@@ -103,6 +103,26 @@ const relayableError = (
 });
 
 /**
+ * An upstream's refusal of a refresh, as the client is sent it. There,
+ * `invalid_client` and `unauthorized_client` are about the proxy's own
+ * credentials, such as a secret that has expired, but passed on they told the
+ * client that its registration was refused, and it dropped it along with its
+ * tokens. The refresh token is still good once the proxy's credentials are, so
+ * they are `server_error`, as an upstream timeout is, with the upstream's code
+ * kept in the description (fastmcp#749).
+ */
+const refreshFailure = (
+  code: string,
+  description: string | undefined,
+): OAuthProxyError =>
+  code === "invalid_client" || code === "unauthorized_client"
+    ? new OAuthProxyError(
+        "server_error",
+        `Upstream token refresh failed (${[code, description].filter(Boolean).join(": ")})`,
+      )
+    : new OAuthProxyError(code, description);
+
+/**
  * A failure to redeem the provider's code, as the client is sent it. Only
  * `access_denied`, a token the `tokenVerifier` refused, is an authorization
  * response error (RFC 6749 §4.1.2.1); a token endpoint's own, such as
@@ -1555,7 +1575,7 @@ export class OAuthProxy {
       } catch {
         errorDescription = `Upstream returned HTTP ${tokenResponse.status} ${tokenResponse.statusText}`;
       }
-      throw new OAuthProxyError(errorCode, errorDescription);
+      throw refreshFailure(errorCode, errorDescription);
     }
 
     const tokens = await this.parseTokenResponse(tokenResponse);
@@ -2343,7 +2363,7 @@ export class OAuthProxy {
       } catch {
         errorDescription = `Upstream returned HTTP ${tokenResponse.status} ${tokenResponse.statusText}`;
       }
-      throw new OAuthProxyError(errorCode, errorDescription);
+      throw refreshFailure(errorCode, errorDescription);
     }
 
     const tokens = await this.parseTokenResponse(tokenResponse);

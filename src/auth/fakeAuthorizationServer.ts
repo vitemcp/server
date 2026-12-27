@@ -19,6 +19,12 @@ export interface FakeAuthorizationServer {
   issuer: string;
   /** Refresh tokens the server has issued, newest last. */
   readonly refreshTokens: string[];
+  /**
+   * Refuses the client's credentials at the token endpoint with `error`, as a
+   * provider does once the client's secret has expired, until called again
+   * without one.
+   */
+  refuseClient: (error?: { error: string; error_description?: string }) => void;
   tokenEndpoint: string;
   readonly tokenRequests: URLSearchParams[];
 }
@@ -58,6 +64,7 @@ export const startFakeAuthorizationServer = async (
   const authorizeRequests: URLSearchParams[] = [];
   const tokenRequests: URLSearchParams[] = [];
   const issuedRefreshTokens: string[] = [];
+  let clientRefusal: { error: string; error_description?: string } | undefined;
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -128,6 +135,16 @@ export const startFakeAuthorizationServer = async (
 
         if (!hasCredentials) {
           fail("invalid_client", "no client credentials");
+          return;
+        }
+
+        // RFC 6749 §5.2: `invalid_client` comes with a 401, the rest a 400.
+        if (clientRefusal) {
+          res
+            .writeHead(clientRefusal.error === "invalid_client" ? 401 : 400, {
+              "Content-Type": "application/json",
+            })
+            .end(JSON.stringify(clientRefusal));
           return;
         }
 
@@ -221,6 +238,9 @@ export const startFakeAuthorizationServer = async (
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
     issuer,
     refreshTokens: issuedRefreshTokens,
+    refuseClient: (error) => {
+      clientRefusal = error;
+    },
     tokenEndpoint: `${issuer}/token`,
     tokenRequests,
   };

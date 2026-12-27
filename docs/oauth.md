@@ -1116,6 +1116,14 @@ by. If you serve the proxy's handlers yourself, return the headers of
 you give `authorize()` (as its second argument), `handleConsent()` and
 `handleCallback()`.
 
+**"Upstream token refresh failed (invalid_client: …)"** — the provider refused
+the proxy's own `upstreamClientId` and `upstreamClientSecret` on a refresh,
+typically because the secret expired or was rotated; `unauthorized_client` reads
+the same way. The client is sent `server_error`, not the provider's code, which
+it would take as its own registration refused, and drop that registration with
+its tokens. Once the proxy has a secret the provider takes, the same refresh
+token works again.
+
 **Sessions vanish on restart** — you are on the default `MemoryTokenStorage`.
 Switch to `DiskStore` or a shared backend.
 
