@@ -489,7 +489,8 @@ const describeParameter = (
  * Nor is one that declares keys outside `properties` (see
  * `declaresKeysElsewhere`), wherever it is merged from. Those keys had no
  * argument to go in, and the tool, which refuses any key it does not list,
- * refused every call that sent one.
+ * refused every call that sent one. Nor is one that limits how many keys it
+ * holds (see `limitsKeyCount`).
  */
 const flattenObject = (
   schema: OpenApiSchema | undefined,
@@ -503,7 +504,8 @@ const flattenObject = (
     depth > 8 ||
     isNonEmptyArray(schema.anyOf) ||
     isNonEmptyArray(schema.oneOf) ||
-    declaresKeysElsewhere(schema)
+    declaresKeysElsewhere(schema) ||
+    limitsKeyCount(schema)
   ) {
     return undefined;
   }
@@ -628,6 +630,17 @@ const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
     dependents.some((entry) => !Array.isArray(entry) || entry.length > 0)
   );
 };
+
+/**
+ * Whether a schema limits how many keys an object holds, with `minProperties`
+ * above 0 or with `maxProperties`. Flattened, its keys are arguments beside
+ * the parameters', where nothing counts them apart, so the limit was lost: a
+ * `PATCH` body that must change at least one field was sent as `{}`
+ * (fastmcp#753).
+ */
+const limitsKeyCount = (schema: OpenApiSchema): boolean =>
+  (typeof schema.minProperties === "number" && schema.minProperties > 0) ||
+  typeof schema.maxProperties === "number";
 
 /** `true` or a schema: what `additionalProperties` takes other keys with. */
 const opensObject = (value: unknown): boolean =>

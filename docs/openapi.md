@@ -200,9 +200,15 @@ So does a body with a rule that depends on what it holds: an `if` with its
 `dependencies` entry, a schema or a list of names, or a `not`, such as one that
 forbids sending two keys together, on the body, its `$ref` or an `allOf` branch.
 Flat, a key only the rule names was refused, and a body that broke the rule was
-sent. A body with none of these and no `patternProperties`,
-that leaves `additionalProperties` and `unevaluatedProperties` out or sets them
-to `false`, is flattened as before.
+sent.
+
+So does a body that limits how many keys it holds, with `minProperties` above 0
+or with `maxProperties`, on the body, its `$ref` or an `allOf` branch. Flat, its
+keys were arguments beside the parameters', where nothing counts them apart, so
+the limit was lost, and a `PATCH` body that must change at least one field was
+sent as `{}`. A body with none of these and no `patternProperties`, that leaves
+`additionalProperties` and `unevaluatedProperties` out or sets them to `false`,
+is flattened as before.
 
 A JSON body the operation marks `required` is sent as `{}` when no argument
 fills it: one whose properties are all optional, called with only a path

@@ -1116,6 +1116,49 @@ describe("request bodies", () => {
     });
   });
 
+  // Flattened, the limit was lost, and a body that must change at least one
+  // field was sent as `{}` (fastmcp#753).
+  describe("a body that limits how many keys it holds", () => {
+    const user = {
+      properties: { email: { type: "string" }, name: { type: "string" } },
+      type: "object",
+    };
+
+    it.each([
+      ["minProperties", { ...user, minProperties: 1 }],
+      ["maxProperties", { ...user, maxProperties: 1 }],
+      [
+        "minProperties in an allOf branch",
+        { allOf: [{ ...user, minProperties: 1 }] },
+      ],
+    ])("is kept whole when it has %s", (_label, schema) => {
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: { "/users/{id}": { patch: { requestBody: jsonBody(schema) } } },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({ body: schema });
+    });
+
+    it("is flattened when minProperties is 0, which limits nothing", () => {
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: {
+          "/users/{id}": {
+            patch: { requestBody: jsonBody({ ...user, minProperties: 0 }) },
+          },
+        },
+      });
+
+      expect(binding.wholeBodyKey).toBeUndefined();
+      expect(Object.keys(binding.inputSchema.properties ?? {})).toEqual([
+        "email",
+        "name",
+      ]);
+    });
+  });
+
   it("keeps an object that declares no keys whole, so it can still be sent", () => {
     const schema = {
       additionalProperties: false,

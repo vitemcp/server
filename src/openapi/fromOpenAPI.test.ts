@@ -1105,6 +1105,79 @@ describe("fromOpenAPI, a pattern AJV cannot compile as written", () => {
   });
 });
 
+/**
+ * A `PATCH` body that must change at least one field. Flattened, its fields
+ * were arguments beside the path parameter, the limit was lost, and a call
+ * with the path parameter alone sent `{}`.
+ */
+describe("fromOpenAPI, a body that limits how many keys it holds", () => {
+  it("takes the body whole and holds it to the limit", async () => {
+    const sent: unknown[] = [];
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (_input, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+
+          return Response.json({});
+        }) as typeof fetch,
+        spec: {
+          info: { title: "Users", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/users/{id}": {
+              patch: {
+                operationId: "updateUser",
+                parameters: [
+                  { in: "path", name: "id", schema: { type: "string" } },
+                ],
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: {
+                        minProperties: 1,
+                        properties: {
+                          email: { type: "string" },
+                          name: { type: "string" },
+                        },
+                        type: "object",
+                      },
+                    },
+                  },
+                  required: true,
+                },
+                responses: { "200": { description: "OK" } },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const { tools } = await client.listTools();
+    expect(Object.keys(tools[0].inputSchema.properties ?? {})).toEqual([
+      "id",
+      "body",
+    ]);
+
+    const refused = await client.callTool({
+      arguments: { body: {}, id: "42" },
+      name: "updateUser",
+    });
+    expect(refused.isError).toBe(true);
+    expect(sent).toEqual([]);
+
+    const result = await client.callTool({
+      arguments: { body: { name: "Ada" }, id: "42" },
+      name: "updateUser",
+    });
+    expect(result.isError).toBeFalsy();
+    expect(sent).toEqual([{ name: "Ada" }]);
+
+    await client.close();
+  });
+});
+
 describe("fromOpenAPI, an exploded query object with nested values", () => {
   // The same object in a form body was already sent this way; in the query,
   // each nested value went as JSON, `range={"gte":2,"lte":null}`.
