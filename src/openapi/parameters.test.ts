@@ -149,9 +149,12 @@ describe("query parameters", () => {
   });
 
   // Each was left out of the request without a word. Stripe declares its
-  // `expand` lists as deepObject arrays.
+  // `expand` lists as deepObject arrays, and reads them under `expand[]`:
+  // repeated bare, `expand=customer&expand=invoice`, a server that tells a
+  // list by its brackets read the last item alone (fastmcp#752).
   it.each<[unknown, string]>([
-    [["customer", "invoice"], "expand=customer&expand=invoice"],
+    [["customer", "invoice"], "expand[]=customer&expand[]=invoice"],
+    [["customer", null, 2], "expand[]=customer&expand[]=2"],
     [
       [{ price: "p1" }, { price: "p2" }],
       "expand[0][price]=p1&expand[1][price]=p2",

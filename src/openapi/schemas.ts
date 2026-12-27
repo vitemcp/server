@@ -26,6 +26,8 @@ export type ToolBinding = {
 
 type BodyEncoding = {
   contentType: string;
+  /** The form fields in `deepObject` style; see `formFieldStyles`. */
+  deepObject?: string[];
   /**
    * The style of each form field whose items are joined into one value;
    * see `formFieldStyles`.
@@ -234,13 +236,14 @@ const describeBody = (
     };
   }
 
-  const { delimited, exploded, json } =
+  const { deepObject, delimited, exploded, json } =
     kind === "form"
       ? formFieldStyles(content[mediaType]?.encoding)
-      : { delimited: {}, exploded: [], json: [] };
+      : { deepObject: [], delimited: {}, exploded: [], json: [] };
   const encoding: BodyEncoding = {
     contentType: sentAs(mediaType),
     kind,
+    ...(deepObject.length > 0 ? { deepObject } : {}),
     ...(Object.keys(delimited).length > 0 ? { delimited } : {}),
     ...(exploded.length > 0 ? { exploded } : {}),
     ...(json.length > 0 ? { json } : {}),
@@ -694,21 +697,28 @@ const bodyKind = (type: string): BodyEncoding["kind"] | undefined => {
  * and 3.1.1 have it. `json` holds those whose `contentType` is JSON, whose
  * value is sent as JSON text: bracketed, `address: { city: "Oslo" }` went as
  * `address[city]=Oslo` to an API reading `address` as JSON. Any other keeps
- * the default, as a `deepObject` one does.
+ * the default.
+ *
+ * `deepObject` holds those in that style, whose object is bracketed as by
+ * default but whose array of scalars is sent as `appendDeepObject` says, as
+ * a query parameter's is: `expand[]=customer`, where it went as
+ * `expand=customer`.
  */
 const formFieldStyles = (
   encoding: unknown,
 ): {
+  deepObject: string[];
   delimited: Record<string, string>;
   exploded: string[];
   json: string[];
 } => {
+  const deepObject: string[] = [];
   const delimited: Record<string, string> = {};
   const exploded: string[] = [];
   const json: string[] = [];
 
   if (!isPropertyMap(encoding)) {
-    return { delimited, exploded, json };
+    return { deepObject, delimited, exploded, json };
   }
 
   for (const [name, rule] of Object.entries(encoding)) {
@@ -731,11 +741,13 @@ const formFieldStyles = (
       continue;
     }
 
-    const style = typeof rule.style === "string" ? rule.style : "form";
+    const style: string = typeof rule.style === "string" ? rule.style : "form";
     const explode =
       typeof rule.explode === "boolean" ? rule.explode : style === "form";
 
-    if (style === "form" && explode) {
+    if (style === "deepObject") {
+      deepObject.push(name);
+    } else if (style === "form" && explode) {
       exploded.push(name);
     } else if (
       !explode &&
@@ -747,7 +759,7 @@ const formFieldStyles = (
     }
   }
 
-  return { delimited, exploded, json };
+  return { deepObject, delimited, exploded, json };
 };
 
 /**

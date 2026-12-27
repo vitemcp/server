@@ -261,8 +261,11 @@ object is sent as a form body's field is, an object bracketed under its
 property's name and an array repeated, leaving out a `null` and an empty array:
 `filter: { range: { gte: 2 }, tags: ["a", "b"] }` is sent as
 `range[gte]=2&tags=a&tags=b`. `deepObject` brackets every level the same way,
-`filter[range][gte]=2`, and sends an array as its name repeated:
-`expand: ["customer", "invoice"]` is sent as `expand=customer&expand=invoice`.
+`filter[range][gte]=2`, and sends each item of an array of scalars under its
+name with empty brackets, as Stripe reads its `expand` lists:
+`expand: ["customer", "invoice"]` is sent as
+`expand[]=customer&expand[]=invoice`. An array of objects keeps its indices,
+`items[0][price]=p1`, and an array nested in an object is repeated.
 
 A parameter given as `content` instead of `schema` takes its media type's schema
 when that media type is JSON — `application/json`, or one with a `+json` suffix
@@ -430,7 +433,9 @@ read as a URL of its own.
   as JSON text, so `address: { city: "Oslo" }` is `address={"city":"Oslo"}`
   before percent-encoding, a `null` inside it staying part of the JSON. An array
   is one such value per item, and a string is sent as given. Any other
-  `contentType`, or a `deepObject` entry, keeps the default above.
+  `contentType` keeps the default above, and so does a `deepObject` entry, but
+  for an array of scalars, which is sent as a `deepObject` query parameter's is:
+  `expand[]=customer&expand[]=invoice`.
 - **A body on a `GET`** is legal in OpenAPI and rejected by `fetch`, so it is
   left out of the schema rather than advertised and then refused.
 - **No response validation** beyond the optional `outputSchema`.

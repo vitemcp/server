@@ -73,6 +73,32 @@ export const appendFormValue = (
 };
 
 /**
+ * Appends a `deepObject` value: a query parameter of that style, or a form
+ * field its `encoding` gives it. An object's members are bracketed under its
+ * name, as a form field's are (see `appendFormValue`).
+ *
+ * OpenAPI defines the style for objects only. An array of scalars has no
+ * member names to bracket, so each item goes under the name with empty
+ * brackets, `expand[]=customer&expand[]=invoice`, as the APIs that declare the
+ * style for one read it; Stripe declares its `expand` lists so. Repeated as a
+ * form field's array is, `expand=customer&expand=invoice`, it reached a server
+ * that tells a list by its brackets, as Rack and PHP do, as its last item
+ * alone (fastmcp#752). An array holding objects keeps its indices,
+ * `items[0][id]=1`, and one nested in an object is sent as a form field's is.
+ */
+export const appendDeepObject = (
+  form: QueryPair[],
+  name: string,
+  value: unknown,
+): void => {
+  const flat =
+    Array.isArray(value) &&
+    value.every((entry) => typeof entry !== "object" || entry === null);
+
+  appendFormValue(form, flat ? `${name}[]` : name, value);
+};
+
+/**
  * Serializes parameters the way the OpenAPI `style`/`explode` pair says to.
  *
  * Worth doing properly rather than stringifying: a `tags` array sent as
@@ -99,11 +125,10 @@ export const appendQueryParameter = (
   // Sent as a form field is, which brackets an object's members under its
   // name as OpenAPI has `deepObject` do, and brackets every level below them
   // too: `filter[range][gte]=2`. As JSON, `filter[range]={"gte":2}`, a nested
-  // value reached a server as one string. And an array is its name repeated,
-  // `expand=customer&expand=invoice`, where anything but an object was left
-  // out of the request without a word. Stripe declares its `expand` lists so.
+  // value reached a server as one string. Anything but an object was left out
+  // of the request without a word. An array goes as `appendDeepObject` says.
   if (style === "deepObject") {
-    appendFormValue(query, name, value);
+    appendDeepObject(query, name, value);
     return;
   }
 

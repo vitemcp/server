@@ -12,6 +12,7 @@ import type { ContextualHeaders, HttpRoute, OpenApiServer } from "./types.js";
 import { UserError } from "../ViteMCP.js";
 import { losesIntegerDigits } from "./losesIntegerDigits.js";
 import {
+  appendDeepObject,
   appendFormValue,
   appendQueryParameter,
   type QueryPair,
@@ -258,6 +259,7 @@ const buildBody = (
     }
 
     const form: QueryPair[] = [];
+    const deepObject = encoding.deepObject ?? [];
     const delimited = encoding.delimited ?? {};
     const exploded = encoding.exploded ?? [];
     const json = encoding.json ?? [];
@@ -291,6 +293,8 @@ const buildBody = (
             );
           }
         }
+      } else if (deepObject.includes(name)) {
+        appendDeepObject(form, name, value);
       } else if (exploded.includes(name) && isRecord(value)) {
         // An object is then a field per property, each value serialized as a
         // field's is: a `null` left out, an array repeated, an object

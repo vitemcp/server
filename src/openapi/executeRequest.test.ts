@@ -1862,8 +1862,8 @@ describe("building the request", () => {
     });
 
     expect(result.isError).toBeFalsy();
-    // A field with no `encoding`, or a `deepObject` one, keeps the default:
-    // repeated, or bracketed.
+    // A field with no `encoding` keeps the default, repeated or bracketed, and
+    // a `deepObject` one's object is bracketed too.
     expect(calls[0].body).toBe(
       [
         "color=red%7Cblue",
@@ -1873,6 +1873,88 @@ describe("building the request", () => {
         "tags=x&tags=y",
         "toString=p&toString=q",
         "words=a+b+c",
+      ].join("&"),
+    );
+  });
+
+  // Repeated as a field without an `encoding` is, `expand` went as
+  // `expand=customer&expand=invoice`, which a server that tells a list by its
+  // brackets read as its last item alone (fastmcp#752).
+  it("sends each item of a form field's deepObject array under name[]", async () => {
+    const list = { items: { type: "string" }, type: "array" };
+    const { calls, client } = await withRecordedCalls({
+      info: { title: "Charges", version: "1.0.0" },
+      openapi: "3.1.0",
+      paths: {
+        "/charges/{charge}": {
+          post: {
+            operationId: "updateCharge",
+            parameters: [
+              {
+                in: "path",
+                name: "charge",
+                required: true,
+                schema: { type: "string" },
+              },
+            ],
+            requestBody: {
+              content: {
+                "application/x-www-form-urlencoded": {
+                  encoding: {
+                    expand: { explode: true, style: "deepObject" },
+                    items: { explode: true, style: "deepObject" },
+                    metadata: { explode: true, style: "deepObject" },
+                  },
+                  schema: {
+                    properties: {
+                      expand: list,
+                      items: {
+                        items: {
+                          properties: { price: { type: "string" } },
+                          type: "object",
+                        },
+                        type: "array",
+                      },
+                      metadata: {
+                        additionalProperties: list,
+                        type: "object",
+                      },
+                      tags: list,
+                    },
+                    type: "object",
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    const result = await client.callTool({
+      arguments: {
+        charge: "ch_1",
+        expand: ["customer", "invoice"],
+        items: [{ price: "p1" }],
+        metadata: { codes: ["a", "b"] },
+        tags: ["x", "y"],
+      },
+      name: "updateCharge",
+    });
+
+    expect(result.isError).toBeFalsy();
+    // An array of objects keeps its indices, and an array nested in an object
+    // and a field with no `encoding` are repeated, as before.
+    expect(decodeURIComponent(String(calls[0].body))).toBe(
+      [
+        "expand[]=customer",
+        "expand[]=invoice",
+        "items[0][price]=p1",
+        "metadata[codes]=a",
+        "metadata[codes]=b",
+        "tags=x",
+        "tags=y",
       ].join("&"),
     );
   });

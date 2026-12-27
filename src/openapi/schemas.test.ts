@@ -1246,6 +1246,7 @@ describe("request bodies", () => {
 
     expect(binding.bodyEncoding).toEqual({
       contentType: "application/x-www-form-urlencoded",
+      deepObject: ["created"],
       delimited: {
         color: "pipeDelimited",
         id: "form",
@@ -1289,6 +1290,7 @@ describe("request bodies", () => {
 
     expect(binding.bodyEncoding).toEqual({
       contentType: "application/x-www-form-urlencoded",
+      deepObject: ["deep"],
       exploded: ["both", "explode", "reserved", "style"],
       kind: "form",
     });
@@ -1336,6 +1338,7 @@ describe("request bodies", () => {
 
     expect(binding.bodyEncoding).toEqual({
       contentType: "application/x-www-form-urlencoded",
+      deepObject: ["styled"],
       exploded: ["reserved"],
       json: ["address", "profile"],
       kind: "form",

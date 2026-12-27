@@ -1247,8 +1247,8 @@ describe("fromOpenAPI, a deepObject query parameter", () => {
     expect(requested).toHaveLength(1);
     expect([...new URL(requested[0]).searchParams]).toEqual([
       ["created[range][gte]", "2"],
-      ["expand", "customer"],
-      ["expand", "invoice"],
+      ["expand[]", "customer"],
+      ["expand[]", "invoice"],
     ]);
 
     await client.close();
