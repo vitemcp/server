@@ -1018,6 +1018,93 @@ describe("fromOpenAPI, a type list that repeats a member", () => {
   });
 });
 
+/**
+ * Patterns with an escape the `u` flag refuses, as OpenAPI 3.0 documents write
+ * them, and one in Python's syntax. AJV compiles patterns with that flag, so
+ * in the input schema they failed every call before it was sent, and in the
+ * output schema the call failed after the API had answered.
+ */
+describe("fromOpenAPI, a pattern AJV cannot compile as written", () => {
+  it("checks input against it and returns structured output", async () => {
+    const sent: unknown[] = [];
+    const code = { pattern: String.raw`^[A-Z0-9\_]+$`, type: "string" };
+    const opensAt = { pattern: String.raw`^\d{2}\:\d{2}$`, type: "string" };
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (_input, init) => {
+          const body = JSON.parse(String(init?.body));
+          sent.push(body);
+
+          return Response.json({ code: body.code, opensAt: body.opensAt });
+        }) as typeof fetch,
+        outputSchema: true,
+        spec: {
+          info: { title: "Shops", version: "1.0.0" },
+          openapi: "3.0.3",
+          paths: {
+            "/shops": {
+              post: {
+                operationId: "addShop",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: {
+                        properties: {
+                          code,
+                          name: { pattern: "(?i)^[a-z]+$", type: "string" },
+                          opensAt,
+                        },
+                        type: "object",
+                      },
+                    },
+                  },
+                },
+                responses: {
+                  "200": {
+                    content: {
+                      "application/json": {
+                        schema: {
+                          properties: { code, opensAt },
+                          type: "object",
+                        },
+                      },
+                    },
+                    description: "The shop",
+                  },
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const refused = await client.callTool({
+      arguments: { code: "shop-1", opensAt: "09:30" },
+      name: "addShop",
+    });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toMatch(/code: must match pattern/);
+    expect(sent).toEqual([]);
+
+    const result = await client.callTool({
+      arguments: { code: "SHOP_1", name: "Corner", opensAt: "09:30" },
+      name: "addShop",
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({
+      code: "SHOP_1",
+      opensAt: "09:30",
+    });
+    expect(sent).toEqual([
+      { code: "SHOP_1", name: "Corner", opensAt: "09:30" },
+    ]);
+
+    await client.close();
+  });
+});
+
 describe("fromOpenAPI, an exploded query object with nested values", () => {
   // The same object in a form body was already sent this way; in the query,
   // each nested value went as JSON, `range={"gte":2,"lte":null}`.

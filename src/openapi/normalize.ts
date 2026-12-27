@@ -385,22 +385,35 @@ export const isMarked = (
  * translate it into here, so it is dropped. And a `type` list that names a
  * type twice, as PostHog's `["boolean", "null", "null"]` does, is refused by
  * every dialect's meta-schema, which failed the tool's whole input schema;
- * naming each type once means the same.
+ * naming each type once means the same. A `pattern` AJV cannot compile is
+ * rewritten, or left out, by `toUnicodePattern`.
  */
 const normalizeKeywords = (
   schema: Record<string, unknown>,
 ): Record<string, unknown> => {
+  const pattern =
+    typeof schema.pattern === "string"
+      ? toUnicodePattern(schema.pattern)
+      : schema.pattern;
+
   if (
     !("nullable" in schema) &&
     !("required" in schema) &&
     typeof schema.exclusiveMaximum !== "boolean" &&
     typeof schema.exclusiveMinimum !== "boolean" &&
-    !repeatsAType(schema.type)
+    !repeatsAType(schema.type) &&
+    pattern === schema.pattern
   ) {
     return schema;
   }
 
   const result = { ...schema };
+
+  if (pattern === undefined) {
+    delete result.pattern;
+  } else {
+    result.pattern = pattern;
+  }
 
   if ("required" in result && !Array.isArray(result.required)) {
     delete result.required;
@@ -446,6 +459,65 @@ const normalizeKeywords = (
 
 const repeatsAType = (type: unknown): type is unknown[] =>
   Array.isArray(type) && new Set(type).size < type.length;
+
+/**
+ * Returns `pattern` as a regular expression AJV compiles: as written when it
+ * is one, without its unneeded escapes when that makes it one, and otherwise
+ * `undefined`, so that it is left out and the API checks the value itself.
+ *
+ * AJV compiles a pattern with the `u` flag, as the MCP SDK client does, and
+ * that flag refuses an escape that is not needed. OpenAPI 3.0 patterns follow
+ * ECMA-262 5.1, which takes one on any punctuation, and documents write them,
+ * as in `^\d{2}\:\d{2}$` or `^[A-Z0-9\_]+$`. In an input schema such a
+ * pattern failed every call to the tool before it was sent, and in an output
+ * schema it failed the call after the API had been called. One written for
+ * another language, such as one starting with Python's `(?i)`, still fails
+ * without them (fastmcp#745).
+ */
+const toUnicodePattern = (pattern: string): string | undefined => {
+  if (compilesAsUnicode(pattern)) {
+    return pattern;
+  }
+
+  const unescaped = removeUnneededEscapes(pattern);
+
+  return compilesAsUnicode(unescaped) ? unescaped : undefined;
+};
+
+const compilesAsUnicode = (pattern: string): boolean => {
+  try {
+    new RegExp(pattern, "u");
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Removes the backslash from punctuation that means nothing special, which
+ * does not change what the pattern matches. Letters and digits keep theirs:
+ * they are classes such as `\d`, back-references, or another language's
+ * syntax, such as Python's `\Z`. A hyphen keeps its backslash inside a class,
+ * where it could otherwise form a range.
+ */
+const removeUnneededEscapes = (pattern: string): string => {
+  let inClass = false;
+
+  return pattern.replace(/\\(.)|[[\]]/gsu, (token, escaped?: string) => {
+    if (escaped === undefined) {
+      inClass = token === "[";
+
+      return token;
+    }
+
+    const isNeeded =
+      /[\dA-Za-z^$\\.*+?()[\]{}|/]/u.test(escaped) ||
+      (inClass && escaped === "-");
+
+    return isNeeded ? token : escaped;
+  });
+};
 
 /**
  * Reads an RFC 6901 JSON Pointer, given as the path part of a fragment.

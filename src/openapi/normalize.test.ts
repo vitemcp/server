@@ -218,6 +218,42 @@ describe("OpenAPI keywords that JSON Schema does not have", () => {
     });
   });
 
+  // OpenAPI 3.0 patterns may escape any punctuation. AJV and the MCP SDK
+  // client compile them with the `u` flag, which refuses an escape that is not
+  // needed, so every call to a tool with such a pattern failed.
+  it.each([
+    // Anchore's document: a colon needs no backslash.
+    [String.raw`^\d{2}:\d{2}(?:\:\d+)?$`, String.raw`^\d{2}:\d{2}(?::\d+)?$`],
+    // Threat Jammer's: nor does an underscore.
+    [String.raw`^([A-Z0-9\_]+)$`, "^([A-Z0-9_]+)$"],
+    // A hyphen keeps its backslash inside a class, where it could form a range.
+    [String.raw`^[a\-z\@]+\-\d$`, String.raw`^[a\-z@]+-\d$`],
+    // An escaped backslash or bracket opens and closes nothing.
+    [String.raw`^\\\[\-\]\:$`, String.raw`^\\\[-\]:$`],
+    // A pattern that compiles already is left as written.
+    [String.raw`^[\w.\-]+\/é$`, String.raw`^[\w.\-]+\/é$`],
+  ])("drops the escapes a pattern does not need: %s", (pattern, expected) => {
+    expect(normalize({ pattern, type: "string" })).toEqual({
+      pattern: expected,
+      type: "string",
+    });
+  });
+
+  it("leaves out a pattern that is not a JavaScript regular expression", () => {
+    expect(
+      normalize({
+        properties: {
+          name: { pattern: "(?i)^[a-z]+$", type: "string" },
+          pattern: { type: "string" },
+        },
+        type: "object",
+      }),
+    ).toEqual({
+      properties: { name: { type: "string" }, pattern: { type: "string" } },
+      type: "object",
+    });
+  });
+
   it("leaves a repeated type list inside example data alone", () => {
     expect(
       normalize({

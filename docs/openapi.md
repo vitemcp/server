@@ -280,6 +280,12 @@ compiles as JSON Schema. A property named after one of them keeps its name, in
 `properties` and in the `dependentRequired` and `dependencies` rules keyed by
 it: `dependentRequired: { nullable: ["reason"] }` still asks for a `reason`.
 
+A `pattern` loses the backslash on punctuation that needs none, such as `\:` or
+`\_`. OpenAPI 3.0 allows one, but AJV and the MCP SDK client compile a pattern
+with the `u` flag, which refuses it, and every call to the tool failed. A
+pattern that still does not compile, such as one starting with Python's `(?i)`,
+is left out, and the API checks the value.
+
 A `readOnly` property is not required in a tool's input, even where the
 schema's `required` lists it: OpenAPI applies that to the response only, and
 the server assigns the value — an `id`, a `created_at`. The flag counts on a
