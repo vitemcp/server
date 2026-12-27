@@ -4,7 +4,7 @@
  * This example shows the seamless integration where OAuth routes are
  * automatically registered - no manual setup needed!
  *
- * Run with: node dist/examples/oauth-integrated-server.js
+ * Run with: npx tsx src/examples/oauth-integrated-server.ts
  */
 
 import { getAuthSession, GoogleProvider, requireAuth } from "../auth/index.js";
@@ -71,7 +71,6 @@ Base URL: http://localhost:4300
 
 MCP Endpoints:
 - HTTP Stream: http://localhost:4300/mcp
-- SSE: http://localhost:4300/sse
 - Health: http://localhost:4300/health
 
 OAuth Endpoints (automatically registered!):

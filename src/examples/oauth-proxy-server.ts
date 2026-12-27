@@ -4,7 +4,7 @@
  * This example demonstrates how to use the simplified auth configuration
  * to enable Dynamic Client Registration for providers that don't support it natively.
  *
- * Run with: node dist/examples/oauth-proxy-server.js
+ * Run with: npx tsx src/examples/oauth-proxy-server.ts
  */
 
 import { getAuthSession, GoogleProvider, requireAuth } from "../auth/index.js";
@@ -57,7 +57,6 @@ Configuration:
 
 Available Endpoints:
 - MCP (HTTP Stream): http://localhost:4200/mcp
-- MCP (SSE): http://localhost:4200/sse
 - Health: http://localhost:4200/health
 
 OAuth Endpoints:

@@ -4,7 +4,7 @@
  * This example shows how to use GitHub as the OAuth provider
  * with the simplified auth configuration.
  *
- * Run with: node dist/examples/oauth-proxy-github.js
+ * Run with: npx tsx src/examples/oauth-proxy-github.ts
  */
 
 import { getAuthSession, GitHubProvider, requireAuth } from "../auth/index.js";

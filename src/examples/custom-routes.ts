@@ -14,11 +14,9 @@
  * - Integrate custom routes with MCP tools
  *
  * Run with:
- *   npx vitemcp dev src/examples/custom-routes.ts
- *   npx vitemcp inspect src/examples/custom-routes.ts
+ *   npx tsx src/examples/custom-routes.ts
  *
- * Or directly:
- *   node dist/examples/custom-routes.js --transport=http-stream --port=8080
+ * It serves HTTP on port 8080, or on VITEMCP_PORT when that is set.
  */
 
 import type { Context } from "hono";
@@ -503,7 +501,9 @@ MCP Tools available:
 - get_stats
 
 Test with MCP Inspector:
-npx vitemcp inspect src/examples/custom-routes.ts
+npx @modelcontextprotocol/inspector --cli http://localhost:${PORT}/mcp \\
+    --transport http --method tools/list \\
+    --header "Authorization: Bearer user-token"
   `);
   })
   .catch((error) => {

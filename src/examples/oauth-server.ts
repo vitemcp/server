@@ -4,7 +4,7 @@
  * This example shows how to configure ViteMCP to serve OAuth discovery endpoints
  * for both authorization server metadata and protected resource metadata.
  *
- * Run with: node dist/examples/oauth-server.js --transport http-stream --port 4111
+ * Run with: npx tsx src/examples/oauth-server.ts
  * Then visit:
  * - http://localhost:4111/.well-known/oauth-authorization-server
  * - http://localhost:4111/.well-known/oauth-protected-resource
@@ -105,7 +105,6 @@ console.log(`
 
 Try these endpoints:
 - MCP (HTTP Stream): http://localhost:4111/mcp
-- MCP (SSE): http://localhost:4111/sse
 - Health: http://localhost:4111/health
 
 OAuth Discovery Endpoints (MCP Specification 2025-11-25):
@@ -113,7 +112,7 @@ OAuth Discovery Endpoints (MCP Specification 2025-11-25):
 - Protected Resource (root): http://localhost:4111/.well-known/oauth-protected-resource
 - Protected Resource (sub-path): http://localhost:4111/.well-known/oauth-protected-resource/mcp
 
-The OAuth endpoints work with both SSE and HTTP Stream transports and return
-JSON metadata following RFC 8414 (Authorization Server) and RFC 9728 (Protected Resource).
+The OAuth endpoints return JSON metadata following RFC 8414 (Authorization
+Server) and RFC 9728 (Protected Resource).
 Both PRM endpoints return identical metadata for client compatibility.
 `);

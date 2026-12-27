@@ -3,7 +3,7 @@
  *
  * This example shows how to configure a custom OAuth provider
  *
- * Run with: node dist/examples/oauth-proxy-custom.js
+ * Run with: npx tsx src/examples/oauth-proxy-custom.ts
  */
 
 import { OAuthProxy } from "../auth/index.js";
