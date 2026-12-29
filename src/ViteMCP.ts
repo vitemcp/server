@@ -1125,18 +1125,18 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
 
       this.#serverState = ServerState.Running;
     } catch (error) {
+      // An HTTP start that failed, on a port in use say, is undone, so that
+      // nothing is left behind to make the next `start()` refuse to run.
+      if (options.transportType === "httpStream") {
+        await this.#stopHttp();
+      }
+
       this.#serverState = ServerState.Error;
       throw error;
     }
   }
 
   public async stop(): Promise<void> {
-    // Hono seals its matcher once used, so a restarted server needs a fresh
-    // app; the routes are re-registered by the next `start()`.
-    this.#honoApp = this.#freshApp();
-    this.#corsMiddleware = null;
-    this.#routeOrigins = null;
-
     for (const server of this.#connectedServers) {
       await server.close().catch(() => {});
     }
@@ -1145,15 +1145,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     await this.#stdioHandle?.close?.();
     this.#stdioHandle = null;
 
-    await this.#handler?.close();
-    this.#handler = null;
-
-    if (this.#httpServer) {
-      await new Promise<void>((resolve) =>
-        this.#httpServer!.close(() => resolve()),
-      );
-      this.#httpServer = null;
-    }
+    await this.#stopHttp();
 
     this.#serverState = ServerState.Stopped;
   }
@@ -2046,19 +2038,45 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         )
       : http.createServer(requestListener);
 
-    await new Promise<void>((resolve) =>
-      this.#httpServer!.listen(
-        config.port,
-        config.host ?? "127.0.0.1",
-        resolve,
-      ),
-    );
+    const httpServer = this.#httpServer;
+
+    // A port in use is reported as an `error` event. Without a listener for
+    // it, `start()` never settled, and the error was thrown where no caller
+    // could catch it, which ends a Node process.
+    await new Promise<void>((resolve, reject) => {
+      httpServer.once("error", reject);
+      httpServer.listen(config.port, config.host ?? "127.0.0.1", () => {
+        httpServer.off("error", reject);
+        resolve();
+      });
+    });
 
     this.#logger.info(
       `[ViteMCP info] server is running on ${useTls ? "HTTPS" : "HTTP"} at ${
         useTls ? "https" : "http"
       }://${config.host ?? "127.0.0.1"}:${this.port ?? config.port}${endpoint}`,
     );
+  }
+
+  /** Closes the HTTP transport, and whatever a `start()` of it had set up. */
+  async #stopHttp(): Promise<void> {
+    // Hono seals its matcher once used, so a restarted server needs a fresh
+    // app; the routes are re-registered by the next `start()`.
+    this.#honoApp = this.#freshApp();
+    this.#corsMiddleware = null;
+    this.#routeOrigins = null;
+
+    await this.#handler?.close();
+    this.#handler = null;
+
+    const httpServer = this.#httpServer;
+    this.#httpServer = null;
+
+    // One that failed to listen reports that it is not running, which is no
+    // reason to stop: it is closed either way.
+    if (httpServer) {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
   }
 
   /**
