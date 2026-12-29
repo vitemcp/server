@@ -201,6 +201,27 @@ describe("extractRoutes, parameters", () => {
       route.parameters.map((parameter) => `${parameter.in}:${parameter.name}`),
     ).toEqual(["query:limit", "header:x-api-version", "query:Limit"]);
   });
+
+  // Read before it was dropped, its name threw, and the document failed to
+  // load for one bad pointer.
+  it("passes over a parameter that is not one, such as a reference that points at nothing", () => {
+    const nowhere = { $ref: "#/components/parameters/Nowhere" };
+    const routes = extractRoutes(
+      document({
+        paths: {
+          "/pets": {
+            get: {
+              ...get().get,
+              parameters: [nowhere, null, pathParameter("petId")],
+            },
+            parameters: [nowhere, null, pathParameter("ownerId")],
+          },
+        },
+      }),
+    );
+
+    expect(labels(routes)).toEqual(["get /pets (ownerId, petId)"]);
+  });
 });
 
 describe("extractRoutes, servers", () => {

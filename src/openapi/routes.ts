@@ -103,20 +103,31 @@ export const toOperationSummary = (route: HttpRoute): OperationSummary => ({
  * An operation-level parameter overrides a path-level one with the same
  * name *and* location, per the OpenAPI specification — the pair is the
  * identity, so a `limit` in the query does not shadow a `limit` in the path.
+ *
+ * One with no name or location is passed over first, as a `$ref` that points
+ * at nothing is. Read for its identity before it was dropped, it threw, and
+ * the document failed to load for one bad pointer.
  */
 const mergeParameters = (
-  pathLevel: OpenApiParameter[],
-  operationLevel: OpenApiParameter[],
+  pathLevel: unknown[],
+  operationLevel: unknown[],
 ): OpenApiParameter[] => {
-  const overridden = new Set(operationLevel.map(parameterKey));
+  const operation = operationLevel.filter(isParameter);
+  const overridden = new Set(operation.map(parameterKey));
 
   return [
-    ...pathLevel.filter(
-      (parameter) => !overridden.has(parameterKey(parameter)),
-    ),
-    ...operationLevel,
-  ].filter((parameter) => parameter?.name && parameter.in);
+    ...pathLevel
+      .filter(isParameter)
+      .filter((parameter) => !overridden.has(parameterKey(parameter))),
+    ...operation,
+  ];
 };
+
+const isParameter = (value: unknown): value is OpenApiParameter =>
+  typeof value === "object" &&
+  value !== null &&
+  Boolean((value as Partial<OpenApiParameter>).name) &&
+  Boolean((value as Partial<OpenApiParameter>).in);
 
 /**
  * A parameter's identity: its location and its name, a header's in any case,
