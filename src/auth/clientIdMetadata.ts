@@ -180,7 +180,7 @@ const ssrfSafeAgent = new Agent({
 
         if (blocked || resolved.length === 0) {
           callback(
-            new Error(
+            new InternalAddressError(
               `Refusing to fetch client metadata from an internal address (${blocked?.address ?? "unresolved"})`,
             ),
             "",
@@ -200,10 +200,27 @@ const ssrfSafeAgent = new Agent({
   },
 });
 
+/**
+ * The SSRF guard's refusal of an address, which a connection fails with. Told
+ * apart from a network failure, since an address refused stays refused.
+ */
+class InternalAddressError extends Error {}
+
 export class ClientIdMetadataError extends Error {
-  public constructor(message: string) {
+  /**
+   * Whether the document could not be read for now, rather than read and
+   * found unusable: its host could not be reached or took too long, the
+   * answer broke off, or it was a 408, 429 or 5xx. That says nothing of the
+   * client, so `OAuthProxy` answers `server_error` for it. `invalid_client`
+   * had the client drop its tokens over a blip at a host neither it nor the
+   * proxy runs (fastmcp#775).
+   */
+  public readonly temporary: boolean;
+
+  public constructor(message: string, options?: { temporary?: boolean }) {
     super(message);
     this.name = "ClientIdMetadataError";
+    this.temporary = options?.temporary ?? false;
   }
 }
 
@@ -485,6 +502,7 @@ export class ClientIdMetadataResolver {
         `Could not fetch client metadata: ${
           error instanceof Error ? error.message : String(error)
         }`,
+        { temporary: !(error instanceof InternalAddressError) },
       );
     }
 
@@ -492,6 +510,12 @@ export class ClientIdMetadataResolver {
       response.body.destroy();
       throw new ClientIdMetadataError(
         `Client metadata returned HTTP ${response.statusCode}`,
+        {
+          temporary:
+            response.statusCode >= 500 ||
+            response.statusCode === 408 ||
+            response.statusCode === 429,
+        },
       );
     }
 
@@ -499,18 +523,32 @@ export class ClientIdMetadataResolver {
     let size = 0;
     const chunks: Buffer[] = [];
 
-    for await (const chunk of response.body) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      size += buf.byteLength;
+    try {
+      for await (const chunk of response.body) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += buf.byteLength;
 
-      if (size > this.#options.maxDocumentBytes) {
-        response.body.destroy();
-        throw new ClientIdMetadataError(
-          `Client metadata exceeds ${this.#options.maxDocumentBytes} bytes`,
-        );
+        if (size > this.#options.maxDocumentBytes) {
+          response.body.destroy();
+          throw new ClientIdMetadataError(
+            `Client metadata exceeds ${this.#options.maxDocumentBytes} bytes`,
+          );
+        }
+
+        chunks.push(buf);
+      }
+    } catch (error) {
+      if (error instanceof ClientIdMetadataError) {
+        throw error;
       }
 
-      chunks.push(buf);
+      // The answer broke off, or ran past the timeout.
+      throw new ClientIdMetadataError(
+        `Could not read client metadata: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        { temporary: true },
+      );
     }
 
     return {

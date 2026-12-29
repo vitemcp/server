@@ -1998,7 +1998,13 @@ export class OAuthProxy {
 
     try {
       client = await this.resolveClient(transaction.clientId);
-    } catch {
+    } catch (error) {
+      // A document that could not be read for now is not one that dropped
+      // the URI, and is reported as what it is.
+      if (error instanceof OAuthProxyError && error.code === "server_error") {
+        throw error;
+      }
+
       // An unknown or no-longer-resolvable client is not a registered one.
       return false;
     }
@@ -2441,12 +2447,17 @@ export class OAuthProxy {
       try {
         metadata = await this.clientIdMetadata.resolve(clientId);
       } catch (error) {
-        throw new OAuthProxyError(
-          "invalid_client",
-          error instanceof ClientIdMetadataError
-            ? error.message
-            : "Could not resolve client metadata",
-        );
+        // A document that could not be read for now says nothing of the
+        // client, which drops its tokens on `invalid_client`. As for an
+        // upstream that times out, it is `server_error` (fastmcp#775).
+        if (!(error instanceof ClientIdMetadataError) || error.temporary) {
+          throw new OAuthProxyError(
+            "server_error",
+            "Client metadata document could not be fetched",
+          );
+        }
+
+        throw new OAuthProxyError("invalid_client", error.message);
       }
 
       // The document is authored by whoever controls the client_id URL, so the

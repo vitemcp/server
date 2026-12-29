@@ -99,9 +99,15 @@ describe("Client ID Metadata Documents", () => {
       // localhost resolves to 127.0.0.1 / ::1. The refusal happens inside the
       // connection's own DNS lookup, so it also covers a name that only points
       // inward at connect time (DNS rebinding).
-      await expect(
-        resolver.resolve("https://localhost/client.json"),
-      ).rejects.toBeInstanceOf(ClientIdMetadataError);
+      const refusal = resolver.resolve("https://localhost/client.json");
+
+      await expect(refusal).rejects.toBeInstanceOf(ClientIdMetadataError);
+      // Refused for good, unlike a host that cannot be reached for now
+      // (fastmcp#775).
+      await expect(refusal).rejects.toMatchObject({
+        message: expect.stringMatching(/internal address/),
+        temporary: false,
+      });
     });
 
     it("refuses the cloud instance-metadata address", async () => {

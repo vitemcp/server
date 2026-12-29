@@ -1483,6 +1483,13 @@ allow token endpoint auth method `none`: one whose
 list, whose `token_endpoint_auth_method` is something else, is refused with
 `invalid_client`. A document that names neither means `none`.
 
+A document that cannot be read for now — its host cannot be reached or takes too
+long, the answer breaks off, or it is a 408, 429 or 5xx — is answered with
+`server_error`, so that the client keeps its tokens and tries again.
+`invalid_client`, on which a client drops them, is kept for a document that was
+read and is unusable, and for a host that refuses it outright, as with a 404 or
+a redirect.
+
 > [!WARNING]
 >
 > Resolving a URL-formatted `client_id` means **your server fetches a URL an

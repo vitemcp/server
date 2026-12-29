@@ -20,6 +20,7 @@ import type { AuthorizationParams } from "./types.js";
 
 import { OAuthProxy } from "./OAuthProxy.js";
 import { issuerNamespace } from "./OAuthProxyStateStore.js";
+import { PKCEUtils } from "./utils/pkce.js";
 import { MemoryTokenStorage } from "./utils/tokenStore.js";
 
 // `vi.mock` is hoisted above module initialisation, so the document the factory
@@ -42,6 +43,12 @@ const { CIMD_DOCUMENT, CLIENT_ID, served } = vi.hoisted(() => {
     served: {
       cacheControl: undefined as string | undefined,
       document: undefined as Record<string, unknown> | undefined,
+      // How the host fails to serve the document, when it does.
+      failure: undefined as
+        | { breaksOff: true }
+        | { error: Error }
+        | { statusCode: number }
+        | undefined,
     },
   };
 });
@@ -59,19 +66,35 @@ vi.mock("undici", async (importOriginal) => {
         throw new Error(`unexpected request: ${String(url)}`);
       }
 
+      const { failure } = served;
+
+      if (failure && "error" in failure) {
+        throw failure.error;
+      }
+
       const { Readable } = await import("node:stream");
+      const document = Buffer.from(
+        JSON.stringify(served.document ?? CIMD_DOCUMENT),
+      );
 
       return {
-        body: Readable.from([
-          Buffer.from(JSON.stringify(served.document ?? CIMD_DOCUMENT)),
-        ]),
+        body:
+          failure && "breaksOff" in failure
+            ? Readable.from(
+                (async function* () {
+                  yield document.subarray(0, 10);
+                  throw new Error("other side closed");
+                })(),
+              )
+            : Readable.from([document]),
         headers: {
           ...(served.cacheControl
             ? { "cache-control": served.cacheControl }
             : {}),
           "content-type": "application/json",
         },
-        statusCode: 200,
+        statusCode:
+          failure && "statusCode" in failure ? failure.statusCode : 200,
       };
     }),
   };
@@ -315,6 +338,130 @@ describe("OAuthProxy CIMD client resolution across legs", () => {
     await expect(
       proxy.authorize(buildAuthParams(EPHEMERAL_REDIRECT)),
     ).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});
+
+/**
+ * A document that could not be read for now says nothing of the client. It was
+ * answered `invalid_client`, on which a client drops its tokens and sends its
+ * user through sign-in again, over a blip at a host neither it nor the proxy
+ * runs (fastmcp#775).
+ */
+describe("OAuthProxy with a CIMD document that cannot be read for now", () => {
+  let proxy: OAuthProxy;
+
+  beforeEach(() => {
+    // Read on every leg, so that a failure is not hidden by the cache.
+    served.cacheControl = "no-store";
+    served.document = undefined;
+    served.failure = undefined;
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        access_token: "upstream-access-token",
+        expires_in: 3600,
+        refresh_token: "upstream-refresh-token",
+        token_type: "Bearer",
+      }),
+    );
+    proxy = new OAuthProxy({ ...baseConfig, encryptionKey: false });
+  });
+
+  afterEach(() => {
+    served.cacheControl = undefined;
+    served.failure = undefined;
+    vi.unstubAllGlobals();
+    proxy.destroy();
+  });
+
+  /** The callback that ends an authorization the client started. */
+  const authorize = async (pkce: { challenge: string }) => {
+    const authorization = await proxy.authorize({
+      ...buildAuthParams(EPHEMERAL_REDIRECT),
+      code_challenge: pkce.challenge,
+    });
+    const state = new URL(
+      authorization.headers.get("location")!,
+    ).searchParams.get("state")!;
+
+    return new Request(
+      `${baseConfig.baseUrl}${baseConfig.redirectPath}?code=upstream-code&state=${state}`,
+    );
+  };
+
+  /** Signs the client in, and returns a refresh of the tokens it got. */
+  const signIn = async () => {
+    const pkce = PKCEUtils.generatePair("S256");
+    const callback = await proxy.handleCallback(await authorize(pkce));
+    const tokens = await proxy.exchangeAuthorizationCode({
+      client_id: CLIENT_ID,
+      code: new URL(callback.headers.get("location")!).searchParams.get(
+        "code",
+      )!,
+      code_verifier: pkce.verifier,
+      grant_type: "authorization_code",
+      redirect_uri: EPHEMERAL_REDIRECT,
+    });
+
+    return () =>
+      proxy.exchangeRefreshToken({
+        client_id: CLIENT_ID,
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token!,
+      });
+  };
+
+  const unavailable = {
+    code: "server_error",
+    description: "Client metadata document could not be fetched",
+  };
+
+  it.each([
+    ["cannot be reached", { error: new Error("connect ECONNREFUSED") }],
+    [
+      "takes too long",
+      { error: new DOMException("The operation timed out.", "TimeoutError") },
+    ],
+    ["breaks off its answer", { breaksOff: true as const }],
+    ["answers 408", { statusCode: 408 }],
+    ["answers 429", { statusCode: 429 }],
+    ["answers 503", { statusCode: 503 }],
+  ])(
+    "answers a refresh with server_error while the host %s, and refreshes once it is back",
+    async (_, failure) => {
+      const refresh = await signIn();
+
+      served.failure = failure;
+      await expect(refresh()).rejects.toMatchObject(unavailable);
+
+      served.failure = undefined;
+      await expect(refresh()).resolves.toMatchObject({
+        access_token: expect.any(String),
+      });
+    },
+  );
+
+  it.each([
+    ["answers 404", { statusCode: 404 }],
+    ["redirects", { statusCode: 302 }],
+  ])("still answers invalid_client when the host %s", async (_, failure) => {
+    const refresh = await signIn();
+
+    served.failure = failure;
+    await expect(refresh()).rejects.toMatchObject({ code: "invalid_client" });
+  });
+
+  it("answers server_error at authorize() and at the callback while the host cannot be reached", async () => {
+    const callback = await authorize(PKCEUtils.generatePair("S256"));
+
+    served.failure = { error: new Error("connect ECONNREFUSED") };
+
+    await expect(
+      proxy.authorize(buildAuthParams(EPHEMERAL_REDIRECT)),
+    ).rejects.toMatchObject(unavailable);
+    // Not "Transaction callback URL is not registered".
+    await expect(proxy.handleCallback(callback)).rejects.toMatchObject(
+      unavailable,
+    );
   });
 });
 
