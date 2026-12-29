@@ -11,10 +11,14 @@ type OAuthErrorish = {
   toJSON?: () => unknown;
 };
 
-const errorResponse = (error: unknown) => {
+/**
+ * The answer to an error: an OAuth error the proxy raised as its JSON and
+ * status, and anything else as the bare `fallback` code.
+ */
+const errorResponse = (error: unknown, fallback = "invalid_request") => {
   const err = error as OAuthErrorish;
   return {
-    body: err.toJSON?.() ?? { error: "invalid_request" },
+    body: err.toJSON?.() ?? { error: fallback },
     status: (err.statusCode ?? 400) as 400,
   };
 };
@@ -322,7 +326,11 @@ export const createOAuthRouter = (options: OAuthRouterOptions): Hono => {
 
       return c.json(result as never, 200, noStore);
     } catch (error) {
-      const { body, status } = errorResponse(error);
+      // Whatever is wrong with the request is thrown as an OAuth error.
+      // Anything else, such as an upstream that cannot be reached or answers
+      // with a page that is not JSON, is not the client's doing, which
+      // `invalid_request` told it it was (fastmcp#778).
+      const { body, status } = errorResponse(error, "server_error");
 
       if ((body as { error?: unknown }).error === "invalid_client") {
         return c.json(body as never, 401, invalidClientHeaders);

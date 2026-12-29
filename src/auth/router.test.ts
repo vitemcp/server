@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OAuthProxy } from "./OAuthProxy.js";
 import { createOAuthRouter, OAUTH_PROXY_MAX_BODY_SIZE } from "./router.js";
+import { PKCEUtils } from "./utils/pkce.js";
 
 /**
  * Direct coverage for the OAuth HTTP surface.
@@ -29,6 +30,54 @@ const post = (
 
 const get = (app: ReturnType<typeof createOAuthRouter>, path: string) =>
   app.fetch(new Request(`http://localhost:4200${path}`));
+
+/**
+ * The form a client refreshes its tokens with, for tokens issued for an
+ * upstream refresh token without a trip to the upstream. In passthrough mode
+ * the client holds that token, and in swap mode one of the proxy's own.
+ */
+const refreshForm = async (proxy: OAuthProxy) => {
+  const redirectUri = "https://client.example.com/callback";
+  const dcr = await proxy.registerClient({ redirect_uris: [redirectUri] });
+  const pkce = PKCEUtils.generatePair("S256");
+  const internals = proxy as unknown as {
+    createTransaction: (params: Record<string, string>) => Promise<unknown>;
+    generateAuthorizationCode: (
+      transaction: unknown,
+      tokens: Record<string, unknown>,
+    ) => Promise<string>;
+  };
+  const transaction = await internals.createTransaction({
+    client_id: dcr.client_id,
+    code_challenge: pkce.challenge,
+    code_challenge_method: "S256",
+    redirect_uri: redirectUri,
+    response_type: "code",
+  });
+  const code = await internals.generateAuthorizationCode(transaction, {
+    accessToken: "upstream-access-token",
+    expiresIn: 3600,
+    issuedAt: new Date(),
+    refreshToken: "upstream-refresh-token",
+    scope: [],
+    tokenType: "Bearer",
+  });
+  const tokens = await proxy.exchangeAuthorizationCode({
+    client_id: dcr.client_id,
+    client_secret: dcr.client_secret,
+    code,
+    code_verifier: pkce.verifier,
+    grant_type: "authorization_code",
+    redirect_uri: redirectUri,
+  });
+
+  return new URLSearchParams({
+    client_id: dcr.client_id,
+    client_secret: dcr.client_secret!,
+    grant_type: "refresh_token",
+    refresh_token: tokens.refresh_token!,
+  }).toString();
+};
 
 describe("OAuth router", () => {
   describe("dynamic client registration", () => {
@@ -197,6 +246,67 @@ describe("OAuth router", () => {
       expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });
+
+    // Whatever is wrong with a request is thrown as an OAuth error. Anything
+    // else is not the client's doing, which invalid_request told it it was
+    // (fastmcp#778).
+    it.each(
+      [
+        {
+          answer: (): Response => {
+            throw new TypeError("fetch failed");
+          },
+          failure: "cannot be reached",
+        },
+        {
+          answer: () => new Response("<h1>Maintenance</h1>"),
+          failure: "answers with a page that is not JSON",
+        },
+      ].flatMap((failure) => [
+        { ...failure, enableTokenSwap: true },
+        { ...failure, enableTokenSwap: false },
+      ]),
+    )(
+      "answers a refresh with server_error when the upstream $failure (token swap: $enableTokenSwap)",
+      async ({ answer, enableTokenSwap }) => {
+        const proxy = new OAuthProxy({
+          allowedRedirectUriPatterns: ["https://client.example.com/*"],
+          baseUrl: "http://localhost:4200",
+          consentRequired: false,
+          enableTokenSwap,
+          upstreamAuthorizationEndpoint: "https://provider.com/oauth/authorize",
+          upstreamClientId: "upstream-id",
+          upstreamClientSecret: "upstream-secret",
+          upstreamTokenEndpoint: "https://provider.com/oauth/token",
+        });
+        const app = createOAuthRouter({ proxy });
+        const refresh = {
+          body: await refreshForm(proxy),
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          method: "POST",
+        };
+        const upstream = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async () => answer());
+
+        try {
+          const failed = await post(app, "/oauth/token", refresh);
+
+          expect(failed.status).toBe(400);
+          expect(await failed.json()).toEqual({ error: "server_error" });
+
+          // The same refresh token works once the upstream is back.
+          upstream.mockImplementation(async () =>
+            Response.json({ access_token: "renewed", token_type: "Bearer" }),
+          );
+
+          expect((await post(app, "/oauth/token", refresh)).status).toBe(200);
+        } finally {
+          upstream.mockRestore();
+          proxy.destroy();
+        }
+      },
+    );
 
     it("rejects an over-limit token body", async () => {
       const app = createOAuthRouter({ proxy: makeProxy() });
