@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { formatBytes } from "../formatBytes.js";
 import { ownKeysOnly } from "../ownKeysOnly.js";
+import { serializableToolResult } from "../serializableToolResult.js";
 import { resolveMaxToolInputElements } from "../toolInputLimit.js";
 import { toProtocolError } from "../toProtocolError.js";
 import {
@@ -466,9 +467,12 @@ export class EdgeViteMCP {
     for (const { schema, tool } of tools) {
       const call = async (args: unknown) => {
         const result = await tool.execute(args as never);
-        return typeof result === "string"
-          ? { content: [{ text: result, type: "text" }] }
-          : result;
+        return serializableToolResult(
+          typeof result === "string"
+            ? { content: [{ text: result, type: "text" }] }
+            : result,
+          tool.name,
+        );
       };
 
       server.registerTool(

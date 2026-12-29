@@ -12,7 +12,7 @@ import { expect, test } from "vitest";
 import { z } from "zod";
 
 import { runWithTestServer } from "./testHarness.js";
-import { ViteMCP } from "./ViteMCP.js";
+import { UserError, ViteMCP } from "./ViteMCP.js";
 
 type CallToolResult = {
   content: { text?: string; type: string }[];
@@ -378,3 +378,44 @@ test("wraps a string return as text content", async () => {
   expect(result.content).toEqual([{ text: "plain", type: "text" }]);
   expect(result.structuredContent).toBeUndefined();
 });
+
+// A value JSON cannot hold failed the SDK as it sent the response, after the
+// request was marked answered, so nothing was sent and the call never returned
+// (fastmcp#754).
+test.each([
+  {
+    execute: () => ({
+      content: [{ text: "row", type: "text" }],
+      structuredContent: { id: 12345678901234567890n },
+    }),
+    holds: "a bigint",
+  },
+  {
+    execute: () => {
+      const row: Record<string, unknown> = { id: 1 };
+      row.self = row;
+
+      return {
+        content: [{ text: "row", type: "text" }],
+        structuredContent: row,
+      };
+    },
+    holds: "a cycle",
+  },
+  {
+    execute: () => {
+      throw new UserError("Not found", { id: 12345678901234567890n });
+    },
+    holds: "a bigint in a UserError's extras",
+  },
+])(
+  "answers a result that holds $holds with an error instead of no reply",
+  async ({ execute }) => {
+    const result = await callTool({ execute });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(
+      /^Tool "t" returned a result that cannot be serialized as JSON: /,
+    );
+  },
+);

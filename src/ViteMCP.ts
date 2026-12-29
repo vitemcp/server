@@ -53,6 +53,7 @@ import { withoutTrailingSlash } from "./auth/utils/trailingSlash.js";
 import { cancelResponseBody } from "./cancelResponseBody.js";
 import { formatBytes } from "./formatBytes.js";
 import { ownKeysOnly } from "./ownKeysOnly.js";
+import { serializableToolResult } from "./serializableToolResult.js";
 import { timerDelay } from "./timerDelay.js";
 import { resolveMaxToolInputElements } from "./toolInputLimit.js";
 import { toProtocolError } from "./toProtocolError.js";
@@ -1294,7 +1295,10 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
           const result = await (timeout
             ? withTimeout(tool.execute(args, context), timeout, tool.name)
             : tool.execute(args, context));
-          return await normalizeToolResult(result, parse);
+          return serializableToolResult(
+            await normalizeToolResult(result, parse),
+            tool.name,
+          );
         } catch (error) {
           if (error instanceof UserError) {
             // The SDK checks a success's structured content against the
@@ -1307,11 +1311,14 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
                 ? await parse(error.extras).catch(() => undefined)
                 : error.extras;
 
-            return {
-              content: [{ text: error.message, type: "text" }],
-              isError: true,
-              ...(structuredContent ? { structuredContent } : {}),
-            };
+            return serializableToolResult(
+              {
+                content: [{ text: error.message, type: "text" }],
+                isError: true,
+                ...(structuredContent ? { structuredContent } : {}),
+              },
+              tool.name,
+            );
           }
           throw error;
         } finally {

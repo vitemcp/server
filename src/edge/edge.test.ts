@@ -216,6 +216,36 @@ describe("EdgeViteMCP", () => {
     expect(content[0].text).toBe("Hello, World!");
   });
 
+  // The SDK failed on it as it sent the response, after the request was
+  // marked answered, so the client waited on a call that never returned
+  // (fastmcp#754).
+  it("answers a tool result JSON cannot hold with an error instead of no reply", async () => {
+    const server = makeServer();
+
+    server.addTool({
+      description: "Reads a row",
+      execute: async () =>
+        ({
+          content: [{ text: "row", type: "text" }],
+          structuredContent: { id: 12345678901234567890n },
+        }) as never,
+      name: "read_row",
+    });
+
+    const body = await call(server, "tools/call", {
+      arguments: {},
+      name: "read_row",
+    });
+
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content).toEqual([
+      {
+        text: 'Tool "read_row" returned a result that cannot be serialized as JSON: Do not know how to serialize a BigInt',
+        type: "text",
+      },
+    ]);
+  });
+
   it("should list and read resources", async () => {
     const server = makeServer();
 
