@@ -123,6 +123,14 @@ const refreshFailure = (
     : new OAuthProxyError(code, description);
 
 /**
+ * The code for a refused refresh whose answer names none. A 5xx or a 429 says
+ * nothing of the grant, and `invalid_grant` had the client drop a refresh
+ * token that was still good (fastmcp#777).
+ */
+const unnamedRefreshError = (status: number): string =>
+  status === 429 || status >= 500 ? "server_error" : "invalid_grant";
+
+/**
  * A failure to redeem the provider's code, as the client is sent it. Only
  * `access_denied`, a token the `tokenVerifier` refused, is an authorization
  * response error (RFC 6749 §4.1.2.1); a token endpoint's own, such as
@@ -1566,11 +1574,11 @@ export class OAuthProxy {
     const tokenResponse = await this.fetchUpstream(bodyParams, headers);
 
     if (!tokenResponse.ok) {
-      let errorCode = "invalid_grant";
+      let errorCode = unnamedRefreshError(tokenResponse.status);
       let errorDescription: string | undefined;
       try {
         const error = await this.readUpstreamError(tokenResponse);
-        errorCode = error.error || "invalid_grant";
+        errorCode = error.error || errorCode;
         errorDescription = error.error_description;
       } catch {
         errorDescription = `Upstream returned HTTP ${tokenResponse.status} ${tokenResponse.statusText}`;
@@ -2364,11 +2372,11 @@ export class OAuthProxy {
     const tokenResponse = await this.fetchUpstream(bodyParams, headers);
 
     if (!tokenResponse.ok) {
-      let errorCode = "invalid_grant";
+      let errorCode = unnamedRefreshError(tokenResponse.status);
       let errorDescription: string | undefined = "Upstream refresh failed";
       try {
         const error = await this.readUpstreamError(tokenResponse);
-        errorCode = error.error || "invalid_grant";
+        errorCode = error.error || errorCode;
         errorDescription = error.error_description || "Upstream refresh failed";
       } catch {
         errorDescription = `Upstream returned HTTP ${tokenResponse.status} ${tokenResponse.statusText}`;

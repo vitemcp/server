@@ -968,6 +968,43 @@ describe("OAuthProxy - Token Response Parsing", () => {
       }
     });
 
+    // A 5xx or a 429 says nothing of the grant, and invalid_grant had the
+    // client drop a refresh token that was still good (fastmcp#777).
+    it.each([
+      { code: "server_error", enableTokenSwap: true, status: 503 },
+      { code: "server_error", enableTokenSwap: false, status: 503 },
+      { code: "server_error", enableTokenSwap: true, status: 429 },
+      { code: "server_error", enableTokenSwap: false, status: 429 },
+      { code: "invalid_grant", enableTokenSwap: true, status: 400 },
+      { code: "invalid_grant", enableTokenSwap: false, status: 400 },
+    ])(
+      "should answer a refresh with $code when the upstream sends HTTP $status and no error code (token swap: $enableTokenSwap)",
+      async ({ code, enableTokenSwap, status }) => {
+        const proxy = new OAuthProxy({ ...baseConfig, enableTokenSwap });
+        const request = await issueRefreshRequest(proxy, "refresh-token");
+        const originalFetch = globalThis.fetch;
+
+        try {
+          for (const body of [
+            Response.json({ message: "Try again later" }, { status }),
+            new Response("<html><body>Try again later</body></html>", {
+              headers: { "Content-Type": "text/html" },
+              status,
+            }),
+          ]) {
+            globalThis.fetch = async () => body;
+
+            await expect(
+              proxy.exchangeRefreshToken(request),
+            ).rejects.toMatchObject({ code, name: "OAuthProxyError" });
+          }
+        } finally {
+          globalThis.fetch = originalFetch;
+          proxy.destroy();
+        }
+      },
+    );
+
     it("should still parse JSON error bodies from upstream when available", async () => {
       const proxy = new OAuthProxy({
         ...baseConfig,
@@ -1164,7 +1201,8 @@ describe("OAuthProxy - Token Response Parsing", () => {
           }),
         );
 
-        expect(refusal.code).toBe("invalid_grant");
+        // A 502 says nothing of the grant (fastmcp#777).
+        expect(refusal.code).toBe("server_error");
         expect(refusal.description).toBe(
           "Upstream returned HTTP 502 Bad Gateway",
         );

@@ -1127,6 +1127,11 @@ it would take as its own registration refused, and drop that registration with
 its tokens. Once the proxy has a secret the provider takes, the same refresh
 token works again.
 
+**`server_error` on a refresh while the provider is down** — the provider failed
+the refresh with a 5xx or a 429 and named no error code. That says nothing of
+the refresh token, so the client is not sent `invalid_grant`, on which it would
+drop it, and the same refresh token works once the provider is back.
+
 **Sessions vanish on restart** — you are on the default `MemoryTokenStorage`.
 Switch to `DiskStore` or a shared backend.
 
