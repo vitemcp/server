@@ -2110,9 +2110,13 @@ export class OAuthProxy {
         // GitHub lists the scopes it granted with commas, `read:user,user:email`,
         // which read as one scope that no check matched. RFC 6749 §3.3 separates
         // scopes with spaces and allows a comma inside one, so only GitHub's are
-        // split.
+        // split. Twitch sends them as an array, which failed every sign-in and
+        // refresh (fastmcp#769), and is joined.
         scope: z
-          .string()
+          .union([
+            z.string(),
+            z.array(z.string()).transform((scopes) => scopes.join(" ")),
+          ])
           .transform((scope) =>
             this.config.upstreamTokenEndpoint === GITHUB_TOKEN_ENDPOINT
               ? scope.split(/[ ,]+/).filter(Boolean).join(" ")

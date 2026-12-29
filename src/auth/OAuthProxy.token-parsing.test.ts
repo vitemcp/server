@@ -799,6 +799,73 @@ describe("OAuthProxy - Token Response Parsing", () => {
     }
   });
 
+  // Twitch sends a list where RFC 6749 has a space-delimited string, and was
+  // refused (fastmcp#769).
+  it("signs the client in and refreshes when the provider sends scope as an array", async () => {
+    const proxy = new OAuthProxy(baseConfig);
+    const redirectUri = "http://localhost:3000/callback";
+    const dcr = await proxy.registerClient({ redirect_uris: [redirectUri] });
+    const pkce = PKCEUtils.generatePair("S256");
+    const authorization = await proxy.authorize({
+      client_id: dcr.client_id,
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256",
+      redirect_uri: redirectUri,
+      response_type: "code",
+    });
+    const state = new URL(
+      authorization.headers.get("Location")!,
+    ).searchParams.get("state")!;
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({
+        access_token: "upstream-access-token",
+        expires_in: 14124,
+        refresh_token: "upstream-refresh-token",
+        scope: ["chat:edit", "chat:read"],
+        token_type: "bearer",
+      });
+
+    try {
+      const callback = await proxy.handleCallback(
+        new Request(
+          `https://proxy.example.com/oauth/callback?code=upstream-code&state=${encodeURIComponent(state)}`,
+        ),
+      );
+      const location = new URL(callback.headers.get("Location")!);
+
+      expect(location.searchParams.get("error")).toBeNull();
+
+      const credentials = {
+        client_id: dcr.client_id,
+        client_secret: dcr.client_secret,
+      };
+      const tokens = await proxy.exchangeAuthorizationCode({
+        ...credentials,
+        code: location.searchParams.get("code")!,
+        code_verifier: pkce.verifier,
+        grant_type: "authorization_code",
+        redirect_uri: redirectUri,
+      });
+      const refreshed = await proxy.exchangeRefreshToken({
+        ...credentials,
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token!,
+      });
+
+      for (const { access_token, scope } of [tokens, refreshed]) {
+        expect(scope).toBe("chat:edit chat:read");
+        expect(await proxy.loadUpstreamTokens(access_token)).toMatchObject({
+          scope: ["chat:edit", "chat:read"],
+        });
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      proxy.destroy();
+    }
+  });
+
   describe("upstream error response handling", () => {
     it("should pass on the error a provider reports with a 200 when exchanging the code", async () => {
       const proxy = new OAuthProxy({
