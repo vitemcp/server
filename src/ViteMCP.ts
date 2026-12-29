@@ -762,6 +762,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
   #handler: McpHttpHandler | null = null;
   #honoApp = new Hono();
   #httpServer: http.Server | https.Server | null = null;
+  /** The last `start()` or `stop()`, settled either way: see `#inCallOrder`. */
+  #lifecycle: Promise<void> = Promise.resolve();
   #logger: Logger;
   #maxToolInputElements: number;
   #options: ServerOptions<T>;
@@ -1094,60 +1096,11 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         }
       | { transportType: "stdio" },
   ): Promise<void> {
-    // Starting a transport again replaced its handle, and `stop()` closes only
-    // the handle it holds: the first went on running after `stop()` returned —
-    // an HTTP listener holding its port, and the process, open.
-    if (
-      options.transportType === "stdio" ? this.#stdioHandle : this.#httpServer
-    ) {
-      throw new UnexpectedStateError(
-        `ViteMCP is already running on ${
-          options.transportType === "stdio" ? "stdio" : "HTTP"
-        }; call stop() before starting it again`,
-      );
-    }
-
-    this.#serverState = ServerState.Starting;
-
-    try {
-      if (options.transportType === "stdio") {
-        // stdout is the transport here, and the default console logger writes
-        // info, log and debug to it — straight into the stream the client
-        // parses as JSON-RPC. A logger passed in is the caller's to direct.
-        this.#logger = this.#options.logger ?? stderrLogger;
-        this.#stdioHandle = serveStdio(({ era }) =>
-          this.#buildServer(undefined, { era }),
-        );
-        this.#logger.info(`[ViteMCP info] server is running on stdio`);
-      } else {
-        await this.#startHttp(options.httpStream);
-      }
-
-      this.#serverState = ServerState.Running;
-    } catch (error) {
-      // An HTTP start that failed, on a port in use say, is undone, so that
-      // nothing is left behind to make the next `start()` refuse to run.
-      if (options.transportType === "httpStream") {
-        await this.#stopHttp();
-      }
-
-      this.#serverState = ServerState.Error;
-      throw error;
-    }
+    return this.#inCallOrder(() => this.#start(options));
   }
 
   public async stop(): Promise<void> {
-    for (const server of this.#connectedServers) {
-      await server.close().catch(() => {});
-    }
-    this.#connectedServers = [];
-
-    await this.#stdioHandle?.close?.();
-    this.#stdioHandle = null;
-
-    await this.#stopHttp();
-
-    this.#serverState = ServerState.Stopped;
+    return this.#inCallOrder(() => this.#stop());
   }
 
   /**
@@ -1611,6 +1564,22 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
   }
 
   /**
+   * Runs `transition` once every `start()` and `stop()` called before it has
+   * settled, so that each finds the server as the last one left it. Run as
+   * they came, a `stop()` during a `start()` closed a listener that had not
+   * come up yet, and that `start()` never settled; and a `start()` right
+   * behind a `stop()` was refused, as though the server were still running
+   * (fastmcp#766). One that fails does not hold up the next.
+   */
+  #inCallOrder(transition: () => Promise<void>): Promise<void> {
+    const settled = this.#lifecycle.then(transition);
+
+    this.#lifecycle = settled.catch(() => {});
+
+    return settled;
+  }
+
+  /**
    * Bridges the v2 per-request context onto ViteMCP's `Context`.
    *
    * `timeoutSignal` is folded into `context.signal` for a tool that declares
@@ -1791,6 +1760,49 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     }
 
     return schemas;
+  }
+
+  async #start(options: Parameters<ViteMCP<T>["start"]>[0]): Promise<void> {
+    // Starting a transport again replaced its handle, and `stop()` closes only
+    // the handle it holds: the first went on running after `stop()` returned —
+    // an HTTP listener holding its port, and the process, open.
+    if (
+      options.transportType === "stdio" ? this.#stdioHandle : this.#httpServer
+    ) {
+      throw new UnexpectedStateError(
+        `ViteMCP is already running on ${
+          options.transportType === "stdio" ? "stdio" : "HTTP"
+        }; call stop() before starting it again`,
+      );
+    }
+
+    this.#serverState = ServerState.Starting;
+
+    try {
+      if (options.transportType === "stdio") {
+        // stdout is the transport here, and the default console logger writes
+        // info, log and debug to it — straight into the stream the client
+        // parses as JSON-RPC. A logger passed in is the caller's to direct.
+        this.#logger = this.#options.logger ?? stderrLogger;
+        this.#stdioHandle = serveStdio(({ era }) =>
+          this.#buildServer(undefined, { era }),
+        );
+        this.#logger.info(`[ViteMCP info] server is running on stdio`);
+      } else {
+        await this.#startHttp(options.httpStream);
+      }
+
+      this.#serverState = ServerState.Running;
+    } catch (error) {
+      // An HTTP start that failed, on a port in use say, is undone, so that
+      // nothing is left behind to make the next `start()` refuse to run.
+      if (options.transportType === "httpStream") {
+        await this.#stopHttp();
+      }
+
+      this.#serverState = ServerState.Error;
+      throw error;
+    }
   }
 
   async #startHttp(config: {
@@ -2056,6 +2068,20 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         useTls ? "https" : "http"
       }://${config.host ?? "127.0.0.1"}:${this.port ?? config.port}${endpoint}`,
     );
+  }
+
+  async #stop(): Promise<void> {
+    for (const server of this.#connectedServers) {
+      await server.close().catch(() => {});
+    }
+    this.#connectedServers = [];
+
+    await this.#stdioHandle?.close?.();
+    this.#stdioHandle = null;
+
+    await this.#stopHttp();
+
+    this.#serverState = ServerState.Stopped;
   }
 
   /** Closes the HTTP transport, and whatever a `start()` of it had set up. */
