@@ -33,7 +33,7 @@ export const generateToolNames = (
   const taken = new Set<string>();
 
   for (const route of routes) {
-    const base = slugify(baseNameFor(route, override));
+    const base = baseNameFor(route, override);
     let name = base;
 
     for (let suffix = 2; taken.has(name) || isTaken(name); suffix++) {
@@ -69,18 +69,28 @@ const baseNameFor = (
         ? override[route.operationId]
         : undefined;
 
-  if (explicit) {
-    return explicit;
-  }
-
-  if (route.operationId) {
+  const candidates = [
+    explicit,
     // Code generators — FastAPI's, notably — append the path and method to
     // the handler's own name behind a double underscore, producing
     // `read_item_items__item_id__get`. The prefix is the part a human wrote.
-    return route.operationId.split("__")[0];
+    route.operationId?.split("__")[0],
+    route.summary,
+    `${route.method}_${route.path}`,
+  ];
+
+  // One with nothing a name can hold, such as a summary or an `operationId`
+  // written in Chinese, gives way to the next. Taken as it was, every such
+  // tool was called `operation`, `operation_2` and so on (fastmcp#784).
+  for (const candidate of candidates) {
+    const slug = candidate ? slugify(candidate) : "";
+
+    if (slug) {
+      return slug;
+    }
   }
 
-  return route.summary || `${route.method}_${route.path}`;
+  return "operation";
 };
 
 const slugify = (value: string): string => {
@@ -93,5 +103,5 @@ const slugify = (value: string): string => {
     // separator that the first trim had nothing to remove.
     .replace(/[_-]+$/, "");
 
-  return slug || "operation";
+  return slug;
 };

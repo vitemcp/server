@@ -138,8 +138,9 @@ supplying its own `authorization` argument cannot displace the real one.
 `__path__method` suffix removed; otherwise the `summary`, otherwise
 `method_path`. Slugified, capped at 64 characters, and suffixed `_2`, `_3`, …
 on collision, with another operation's name or with a tool the `server` already
-has, which keeps its name rather than being replaced. `toolNames` overrides it,
-keyed by `operationId` or as a function:
+has, which keeps its name rather than being replaced. One that slugifies to
+nothing, such as a `summary` written in Chinese, gives way to the next.
+`toolNames` overrides it, keyed by `operationId` or as a function:
 
 ```typescript
 await fromOpenAPI({

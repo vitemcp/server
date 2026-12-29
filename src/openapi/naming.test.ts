@@ -122,6 +122,43 @@ describe("tool naming", () => {
   });
 
   it("always produces a usable name", () => {
-    expect(namesOf([route({ operationId: "***" })])).toEqual(["operation"]);
+    expect(namesOf([route({ operationId: "***" })])).toEqual(["get_pets"]);
+  });
+
+  // Every such tool was called `operation`, `operation_2` and so on
+  // (fastmcp#784).
+  it("falls back to the method and path for a summary with no usable characters", () => {
+    expect(
+      namesOf([
+        route({ method: "get", path: "/users", summary: "获取用户列表" }),
+        route({ method: "post", path: "/users", summary: "创建用户" }),
+        route({ method: "get", path: "/orders", summary: "Список заказов" }),
+      ]),
+    ).toEqual(["get_users", "post_users", "get_orders"]);
+  });
+
+  it("falls back from an operationId with no usable characters to the summary, then to the method and path", () => {
+    expect(
+      namesOf([
+        route({
+          operationId: "用户列表",
+          path: "/users",
+          summary: "List users",
+        }),
+        route({ operationId: "创建用户", path: "/orders", summary: "创建" }),
+      ]),
+    ).toEqual(["List_users", "get_orders"]);
+  });
+
+  it("still takes an override for an operationId with no usable characters", () => {
+    expect(
+      namesOf([route({ operationId: "用户列表" })], { 用户列表: "listUsers" }),
+    ).toEqual(["listUsers"]);
+  });
+
+  it("falls back from an override with no usable characters", () => {
+    expect(
+      namesOf([route({ operationId: "listUsers" })], () => "用户列表"),
+    ).toEqual(["listUsers"]);
   });
 });
