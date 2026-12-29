@@ -968,6 +968,27 @@ describe("building the request", () => {
     expect(calls[0].headers.get("cookie")).toBe("session=abc%3B%20admin=true");
   });
 
+  // `Headers` refused a character past U+00FF, failing the call, and sent one
+  // past U+007F as a byte that is not UTF-8.
+  it.each([
+    ["東京", "%E6%9D%B1%E4%BA%AC"],
+    ["café 📈", "caf%C3%A9%20%F0%9F%93%88"],
+    ["a\uD83Db", "a%EF%BF%BDb"],
+  ])(
+    "percent-encodes a cookie's characters past ASCII as UTF-8 (%s)",
+    async (session, expected) => {
+      const { calls, client } = await withRecordedCalls(petstore);
+
+      const result = await client.callTool({
+        arguments: { petId: 1, session },
+        name: "getPet",
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(calls[0].headers.get("cookie")).toBe(`session=${expected}`);
+    },
+  );
+
   // `nullable: true` and `type: [..., "null"]` both let the argument be
   // `null`. The query already left it out; the header and the cookie were sent
   // as `x-trace: null` and `session=null`.

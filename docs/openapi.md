@@ -268,7 +268,9 @@ item, key and value is encoded on its own and the commas between them are not,
 so `["x,y", "z"]` is sent as `x%2Cy,z`, which a server can split back into the
 two. A cookie is exploded unless the document says otherwise, as a query
 parameter is: an array is a cookie per item, `color=blue; color=black`, and an
-object a cookie per property, `R=100; G=200`. An empty array or object is left
+object a cookie per property, `R=100; G=200`. A character RFC 6265 forbids in a
+cookie, such as `;`, is percent-encoded, and so is one past ASCII, as UTF-8:
+`東京` is sent as `%E6%9D%B1%E4%BA%AC`. An empty array or object is left
 out of the query and the cookies, rather than sent as `tags=`. A `null` given
 for a nullable query, header or cookie parameter is left out as well, rather
 than sent as the text `null`, and so is a `null` item or member of one:

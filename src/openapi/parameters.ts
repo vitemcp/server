@@ -346,11 +346,17 @@ const encodeQueryComponent = (text: string): string =>
  * containing `;` sets one cookie with a peculiar value rather than two
  * cookies. Everything else is left alone — `=` in particular, since base64
  * cookie values end in it.
+ *
+ * A character past ASCII is one of them, and is percent-encoded as its UTF-8
+ * bytes are in a URL. Left as it was, `Headers` refused one past U+00FF, as
+ * `東京` is, failing the call, and sent one past U+007F, as `é` is, as a byte
+ * that is not UTF-8. A lone surrogate, which has no UTF-8, is U+FFFD.
  */
 const encodeCookieValue = (value: string): string =>
-  // eslint-disable-next-line no-control-regex
-  value.replace(/[\u0000-\u001F\u007F ",;\\]/g, (character) =>
-    encodeURIComponent(character),
+  value.replace(
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001F\u007F ",;\\]|[^\u0000-\u007F]+/gu,
+    (characters) => encodeURIComponent(characters.toWellFormed()),
   );
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
