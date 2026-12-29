@@ -293,6 +293,11 @@ compiles as JSON Schema. A property named after one of them keeps its name, in
 `properties` and in the `dependentRequired` and `dependencies` rules keyed by
 it: `dependentRequired: { nullable: ["reason"] }` still asks for a `reason`.
 
+`nullable: true` beside a `$ref`, `allOf`, `anyOf` or `oneOf`, the way some
+generators write a nullable reference, takes `null` as well, in a request and in
+a response. Those refuse `null` whatever `type` says, so they go into one branch
+of an `anyOf` beside `{ type: "null" }`.
+
 A `pattern`, or a key of `patternProperties`, loses the backslash on punctuation
 that needs none, such as `\:` or `\_`. OpenAPI 3.0 allows one, but AJV and the
 MCP SDK client compile a pattern with the `u` flag, which refuses it, and every
@@ -303,9 +308,9 @@ like that becomes `.*`, so that the names it admitted are still let through.
 A `readOnly` property is not required in a tool's input, even where the
 schema's `required` lists it: OpenAPI applies that to the response only, and
 the server assigns the value — an `id`, a `created_at`. The flag counts on a
-definition the property references, directly or from an `allOf`, as well as on
-the property itself. The property is still offered, and an output schema still
-requires it.
+definition the property references, directly, from an `allOf`, or from the one
+branch of an `anyOf` or `oneOf` beside `null`, as well as on the property
+itself. The property is still offered, and an output schema still requires it.
 
 ## Responses
 

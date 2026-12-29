@@ -1024,6 +1024,142 @@ describe("fromOpenAPI, a type list that repeats a member", () => {
  * in the input schema they failed every call before it was sent, and in the
  * output schema the call failed after the API had answered.
  */
+// Generators write a nullable reference as `nullable: true` beside the `$ref`
+// or a composition, which refuses null whatever `type` says (fastmcp#774).
+describe("fromOpenAPI, nullable beside a reference or composition", () => {
+  it.each([
+    { allOf: [{ $ref: "#/components/schemas/Owner" }] },
+    { oneOf: [{ $ref: "#/components/schemas/Owner" }] },
+    { $ref: "#/components/schemas/Owner" },
+  ])("takes and returns null for %j", async (reference) => {
+    const sent: unknown[] = [];
+    const answers = [{ owner: null }, { owner: { name: 1 } }];
+    const properties = { owner: { ...reference, nullable: true } };
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async (_input, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+
+          return Response.json(answers.shift());
+        }) as typeof fetch,
+        outputSchema: true,
+        spec: {
+          components: {
+            schemas: {
+              Owner: {
+                properties: { name: { type: "string" } },
+                type: "object",
+              },
+              Pet: { properties, required: ["owner"], type: "object" },
+            },
+          },
+          info: { title: "Pets", version: "1.0.0" },
+          openapi: "3.0.3",
+          paths: {
+            "/pet": {
+              put: {
+                operationId: "updatePet",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: { properties, type: "object" },
+                    },
+                  },
+                  required: true,
+                },
+                responses: {
+                  "200": {
+                    content: {
+                      "application/json": {
+                        schema: { $ref: "#/components/schemas/Pet" },
+                      },
+                    },
+                    description: "The pet",
+                  },
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: { owner: null },
+      name: "updatePet",
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({ owner: null });
+    expect(sent).toEqual([{ owner: null }]);
+
+    // Still held to the reference when it is not null.
+    const mismatch = await client.callTool({
+      arguments: { owner: { name: "Ada" } },
+      name: "updatePet",
+    });
+    expect(mismatch.isError).toBe(true);
+
+    await client.close();
+  });
+
+  it("keeps the readOnly of the component a nullable reference names", async () => {
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async () => Response.json({})) as typeof fetch,
+        spec: {
+          components: {
+            schemas: {
+              DeletedAt: { readOnly: true, type: "string" },
+              Pet: {
+                properties: {
+                  deletedAt: {
+                    allOf: [{ $ref: "#/components/schemas/DeletedAt" }],
+                    nullable: true,
+                  },
+                  name: { type: "string" },
+                },
+                required: ["deletedAt", "name"],
+                type: "object",
+              },
+            },
+          },
+          info: { title: "Pets", version: "1.0.0" },
+          openapi: "3.0.3",
+          paths: {
+            "/pet": {
+              post: {
+                operationId: "addPet",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Pet" },
+                    },
+                  },
+                  required: true,
+                },
+                responses: { "200": { description: "The pet" } },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const { tools } = await client.listTools();
+    const result = await client.callTool({
+      arguments: { name: "Rex" },
+      name: "addPet",
+    });
+
+    expect(tools[0].inputSchema.required).toEqual(["name"]);
+    expect(result.isError).toBeFalsy();
+
+    await client.close();
+  });
+});
+
 describe("fromOpenAPI, a pattern AJV cannot compile as written", () => {
   it("checks input against it and returns structured output", async () => {
     const sent: unknown[] = [];

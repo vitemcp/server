@@ -119,9 +119,54 @@ describe("OpenAPI keywords that JSON Schema does not have", () => {
 
   it("drops a nullable that has no type to widen", () => {
     // AJV rejects this outright: '"nullable" cannot be used without "type"'.
-    expect(normalize({ nullable: true, oneOf: [{ type: "string" }] })).toEqual({
-      oneOf: [{ type: "string" }],
+    expect(normalize({ description: "Any", nullable: true })).toEqual({
+      description: "Any",
     });
+  });
+
+  // A composition refuses null whatever `type` says, and the null a document
+  // allowed was refused (fastmcp#774).
+  it.each([
+    ["oneOf", { oneOf: [{ type: "string" }] }],
+    ["anyOf", { anyOf: [{ type: "string" }, { type: "integer" }] }],
+    ["allOf", { allOf: [{ minLength: 1 }, { type: "string" }] }],
+    [
+      "oneOf with its discriminator",
+      {
+        discriminator: { propertyName: "kind" },
+        oneOf: [{ type: "object" }],
+      },
+    ],
+  ])("lets a nullable %s take null", (_label, composition) => {
+    expect(
+      normalize({ ...composition, description: "Kept", nullable: true }),
+    ).toEqual({
+      anyOf: [composition, { type: "null" }],
+      description: "Kept",
+    });
+  });
+
+  it("lets a nullable reference take null, and widens a type beside it", () => {
+    const normalizer = createSchemaNormalizer(
+      documentWith({ Owner: { type: "object" } }),
+    );
+
+    expect(
+      normalizer.normalize({
+        $ref: "#/components/schemas/Owner",
+        nullable: true,
+        type: "object",
+      }),
+    ).toEqual({
+      anyOf: [{ $ref: "#/$defs/Owner" }, { type: "null" }],
+      type: ["object", "null"],
+    });
+  });
+
+  it("leaves a composition alone under nullable: false", () => {
+    expect(normalize({ nullable: false, oneOf: [{ type: "string" }] })).toEqual(
+      { oneOf: [{ type: "string" }] },
+    );
   });
 
   it("drops nullable: false without disturbing the type", () => {

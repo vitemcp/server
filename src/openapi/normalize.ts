@@ -359,7 +359,7 @@ export const isMarked = (
     return false;
   }
 
-  const { $ref, allOf, [flag]: value } = schema as OpenApiSchema;
+  const { $ref, allOf, anyOf, [flag]: value, oneOf } = schema as OpenApiSchema;
 
   if (value === true) {
     return true;
@@ -377,9 +377,21 @@ export const isMarked = (
     }
   }
 
-  return (
-    Array.isArray(allOf) &&
-    allOf.some((branch) => isMarked(branch, flag, definitions, seen))
+  // The `null` branch of a nullable reference (see `allowNull`) is not another
+  // way to write the property, so its one other branch counts as an `allOf`
+  // branch does.
+  const alternatives = [anyOf, oneOf].flatMap((branches) => {
+    const others = Array.isArray(branches)
+      ? branches.filter(
+          (branch) => (branch as null | OpenApiSchema)?.type !== "null",
+        )
+      : [];
+
+    return others.length === 1 ? others : [];
+  });
+
+  return [...(Array.isArray(allOf) ? allOf : []), ...alternatives].some(
+    (branch) => isMarked(branch, flag, definitions, seen),
   );
 };
 
@@ -390,7 +402,8 @@ export const isMarked = (
  *
  * `nullable: true` widens a sibling `type` in OpenAPI 3.0 but is not itself a
  * JSON Schema keyword, and AJV rejects one that has no `type` to widen — which
- * documents do emit, as a sibling of `oneOf` or `$ref`. Draft-04's boolean
+ * documents do emit, as a sibling of `oneOf` or `$ref` (see `allowNull`).
+ * Draft-04's boolean
  * `exclusiveMinimum`/`exclusiveMaximum` qualify a sibling bound rather than
  * being one. A `required: true` left over from draft-04 belongs on the
  * parent as a list, not on the property as a flag; there is nothing to
@@ -458,14 +471,11 @@ const normalizeKeywords = (
 
   if ("nullable" in result) {
     const nullable = result.nullable;
-    const type = result.type;
 
     delete result.nullable;
 
-    if (nullable === true && typeof type === "string") {
-      result.type = [type, "null"];
-    } else if (nullable === true && Array.isArray(type)) {
-      result.type = type.includes("null") ? type : [...type, "null"];
+    if (nullable === true) {
+      allowNull(result);
     }
   }
 
@@ -474,6 +484,50 @@ const normalizeKeywords = (
   }
 
   return result;
+};
+
+/** The keywords a schema is made of others with, and what goes with them. */
+const COMPOSITION_KEYWORDS = [
+  "$ref",
+  "allOf",
+  "anyOf",
+  "discriminator",
+  "oneOf",
+] as const;
+
+/**
+ * Lets `schema` take `null`, as OpenAPI 3.0's `nullable: true` says it does:
+ * by widening its `type`, and, where it is made of others, with `$ref`,
+ * `allOf`, `anyOf` or `oneOf`, which refuse `null` whatever `type` says, by
+ * moving those into one branch of an `anyOf` beside `{ type: "null" }`.
+ * Generators write a nullable reference so, and `null` was refused for it, in
+ * a request and in a response (fastmcp#774). A `discriminator` goes with its
+ * `oneOf`, and the other keywords stay where they are.
+ */
+const allowNull = (schema: Record<string, unknown>): void => {
+  const { type } = schema;
+
+  if (typeof type === "string") {
+    schema.type = [type, "null"];
+  } else if (Array.isArray(type) && !type.includes("null")) {
+    schema.type = [...type, "null"];
+  }
+
+  const composition = COMPOSITION_KEYWORDS.filter((key) => key in schema);
+
+  if (composition.every((key) => key === "discriminator")) {
+    return;
+  }
+
+  const branch = Object.fromEntries(
+    composition.map((key) => [key, schema[key]]),
+  );
+
+  for (const key of composition) {
+    delete schema[key];
+  }
+
+  schema.anyOf = [branch, { type: "null" }];
 };
 
 const repeatsAType = (type: unknown): type is unknown[] =>
