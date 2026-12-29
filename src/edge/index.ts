@@ -66,6 +66,12 @@ export interface EdgeResource {
  */
 export interface EdgeTool<TParams = unknown> {
   /**
+   * Metadata listed with the tool in `tools/list`, as `ViteMCP` lists it, such
+   * as the MCP Apps link to the UI that shows the tool's results,
+   * `{ ui: { resourceUri: "ui://..." } }`.
+   */
+  _meta?: Record<string, unknown>;
+  /**
    * Hints about the tool's behaviour, such as `readOnlyHint`, listed with it
    * in `tools/list` as `ViteMCP` lists them.
    */
@@ -478,6 +484,7 @@ export class EdgeViteMCP {
       server.registerTool(
         tool.name,
         {
+          _meta: tool._meta,
           annotations: tool.annotations,
           description: tool.description,
           inputSchema: schema.inputSchema as never,

@@ -197,6 +197,60 @@ describe("EdgeViteMCP", () => {
     expect(tool).not.toHaveProperty("annotations");
   });
 
+  // Dropped as well, so the link from a tool to its MCP Apps UI, which
+  // `ViteMCP` lists, was lost on the edge server.
+  it("lists a tool's _meta, such as the link to its MCP Apps UI", async () => {
+    const server = makeServer();
+
+    server.addResource({
+      load: async () => "<html>A chart</html>",
+      mimeType: "text/html;profile=mcp-app",
+      name: "Chart",
+      uri: "ui://chart/app.html",
+    });
+    server.addTool({
+      _meta: { ui: { resourceUri: "ui://chart/app.html" } },
+      description: "Chart a series",
+      execute: async () => "charted",
+      name: "chart",
+      parameters: z.object({}),
+    });
+
+    const listed = await call(server, "tools/list");
+    const [tool] = (listed.result as { tools: Record<string, unknown>[] })
+      .tools;
+
+    expect(tool._meta).toEqual({ ui: { resourceUri: "ui://chart/app.html" } });
+
+    const read = await call(server, "resources/read", {
+      uri: (tool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
+    });
+
+    expect(read.result.contents).toEqual([
+      {
+        mimeType: "text/html;profile=mcp-app",
+        text: "<html>A chart</html>",
+        uri: "ui://chart/app.html",
+      },
+    ]);
+  });
+
+  it("lists a tool without _meta without any", async () => {
+    const server = makeServer();
+
+    server.addTool({
+      description: "Greet someone",
+      execute: async () => "Hello!",
+      name: "greet",
+      parameters: z.object({}),
+    });
+
+    const body = await call(server, "tools/list");
+    const [tool] = (body.result as { tools: Record<string, unknown>[] }).tools;
+
+    expect(tool).not.toHaveProperty("_meta");
+  });
+
   it("should call a tool", async () => {
     const server = makeServer();
 
