@@ -3,7 +3,7 @@
  * Handles user consent flow for OAuth authorization
  */
 
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 
 import type { ConsentData, OAuthTransaction } from "../types.js";
 
@@ -302,7 +302,15 @@ ${
    */
   validateConsentCookie(cookie: string): ConsentData | null {
     try {
-      const [payloadB64, signature] = cookie.split(".");
+      const parts = cookie.split(".");
+
+      // A signed cookie is the payload and its signature, and nothing else: a
+      // valid one with more segments after it was accepted (fastmcp#796).
+      if (parts.length !== 2) {
+        return null;
+      }
+
+      const [payloadB64, signature] = parts;
 
       if (!payloadB64 || !signature) {
         return null;
@@ -323,6 +331,15 @@ ${
       }
 
       const data = JSON.parse(payload) as ConsentData;
+
+      // Without a timestamp, the age below is NaN, which no limit refused, and
+      // the consent never expired (fastmcp#796).
+      if (
+        typeof data?.timestamp !== "number" ||
+        !Number.isFinite(data.timestamp)
+      ) {
+        return null;
+      }
 
       // Check if consent is still valid (5 minutes)
       const age = Date.now() - data.timestamp;
@@ -393,8 +410,12 @@ ${
   /**
    * Generate default signing key if none provided
    */
+  /**
+   * A key no one else can work out. One made of the time and `Math.random()`
+   * could be, and with it any consent cookie forged (fastmcp#796).
+   */
   private generateDefaultKey(): string {
-    return `vitemcp-consent-${Date.now()}-${Math.random()}`;
+    return randomBytes(32).toString("hex");
   }
 
   /**
