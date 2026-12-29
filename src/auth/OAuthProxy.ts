@@ -223,18 +223,24 @@ export class OAuthProxy {
   private tokenStorage: TokenStorage;
 
   constructor(config: OAuthProxyConfig) {
+    // An option passed as `undefined`, as in `enableTokenSwap:
+    // settings.tokenSwap`, is unset, and its default applies. Spread over the
+    // defaults, it turned consent or token swap off, and sent the upstream
+    // credentials in the request body (fastmcp#780).
+    const givenOptions = Object.fromEntries(
+      Object.entries(config).filter(([, value]) => value != null),
+    ) as unknown as OAuthProxyConfig;
+
     this.config = {
       authorizationCodeTtl: DEFAULT_AUTHORIZATION_CODE_TTL,
+      consentRequired: true,
       enableTokenSwap: true, // Enabled by default for security
       redirectPath: DEFAULT_REDIRECT_PATH,
       transactionTtl: DEFAULT_TRANSACTION_TTL,
       upstreamRequestTimeoutMs: DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
       upstreamTokenEndpointAuthMethod: "client_secret_basic",
-      ...config,
+      ...givenOptions,
       baseUrl: withoutTrailingSlash(config.baseUrl),
-      // Spreading an explicit `undefined` over the default would turn consent
-      // off for a caller that only meant to pass an option along.
-      consentRequired: config.consentRequired ?? true,
     };
 
     // Set up token storage with encryption by default (matches Python's secure defaults)
