@@ -24,7 +24,15 @@ export interface FakeAuthorizationServer {
    * provider does once the client's secret has expired, until called again
    * without one.
    */
-  refuseClient: (error?: { error: string; error_description?: string }) => void;
+  /**
+   * Refuse every token request with `error`, or stop when it is left out. The
+   * status is RFC 6749's unless `status` names another, such as the 200
+   * GitHub refuses with.
+   */
+  refuseClient: (
+    error?: { error: string; error_description?: string },
+    status?: number,
+  ) => void;
   tokenEndpoint: string;
   readonly tokenRequests: URLSearchParams[];
 }
@@ -65,6 +73,7 @@ export const startFakeAuthorizationServer = async (
   const tokenRequests: URLSearchParams[] = [];
   const issuedRefreshTokens: string[] = [];
   let clientRefusal: { error: string; error_description?: string } | undefined;
+  let clientRefusalStatus: number | undefined;
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -141,9 +150,11 @@ export const startFakeAuthorizationServer = async (
         // RFC 6749 §5.2: `invalid_client` comes with a 401, the rest a 400.
         if (clientRefusal) {
           res
-            .writeHead(clientRefusal.error === "invalid_client" ? 401 : 400, {
-              "Content-Type": "application/json",
-            })
+            .writeHead(
+              clientRefusalStatus ??
+                (clientRefusal.error === "invalid_client" ? 401 : 400),
+              { "Content-Type": "application/json" },
+            )
             .end(JSON.stringify(clientRefusal));
           return;
         }
@@ -238,8 +249,9 @@ export const startFakeAuthorizationServer = async (
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
     issuer,
     refreshTokens: issuedRefreshTokens,
-    refuseClient: (error) => {
+    refuseClient: (error, status) => {
       clientRefusal = error;
+      clientRefusalStatus = status;
     },
     tokenEndpoint: `${issuer}/token`,
     tokenRequests,

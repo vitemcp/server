@@ -136,6 +136,34 @@ describe("OAuthProxy - forwardPkce", () => {
     });
   });
 
+  // The deferred exchange answers the client's token request, where an
+  // upstream invalid_client read as the client's own credentials refused. One
+  // sent with a 200, as GitHub sends it, went past the mapping (fastmcp#782).
+  it.each([401, 200])(
+    "answers invalid_grant when upstream rejects the deferred exchange (HTTP %i)",
+    async (status) => {
+      const authorization = await authorize({ forwardPkce: true });
+      const request = await finishAuthorization(authorization);
+      vi.mocked(fetch).mockResolvedValueOnce(
+        Response.json(
+          { error: "invalid_client", error_description: "Bad credentials" },
+          { status },
+        ),
+      );
+
+      await expect(
+        authorization.proxy.exchangeAuthorizationCode({
+          ...request,
+          code_verifier: verifier,
+        }),
+      ).rejects.toMatchObject({
+        code: "invalid_grant",
+        description:
+          "Upstream token exchange failed (invalid_client: Bad credentials)",
+      });
+    },
+  );
+
   it("spends the code when the upstream access token fails verification", async () => {
     const authorization = await authorize({
       forwardPkce: true,

@@ -811,14 +811,26 @@ describe("OAuthProxy client authentication", () => {
   });
 
   describe("an upstream that refuses the proxy's own credentials", () => {
+    // A refusal sent with a 200, as GitHub sends one, went past this, and
+    // reached the client as its own invalid_client (fastmcp#782).
     it.each([
-      { enableTokenSwap: true, error: "invalid_client" },
-      { enableTokenSwap: true, error: "unauthorized_client" },
-      { enableTokenSwap: false, error: "invalid_client" },
-      { enableTokenSwap: false, error: "unauthorized_client" },
+      { enableTokenSwap: true, error: "invalid_client", status: undefined },
+      { enableTokenSwap: true, error: "invalid_client", status: 200 },
+      {
+        enableTokenSwap: true,
+        error: "unauthorized_client",
+        status: undefined,
+      },
+      { enableTokenSwap: false, error: "invalid_client", status: undefined },
+      { enableTokenSwap: false, error: "invalid_client", status: 200 },
+      {
+        enableTokenSwap: false,
+        error: "unauthorized_client",
+        status: undefined,
+      },
     ])(
-      "answers a refresh with server_error, not $error (token swap: $enableTokenSwap)",
-      async ({ enableTokenSwap, error }) => {
+      "answers a refresh with server_error, not $error (token swap: $enableTokenSwap, status: $status)",
+      async ({ enableTokenSwap, error, status }) => {
         const http = serve(makeProxy({ enableTokenSwap }));
         const { body: client } = await http.register();
         const credentials = {
@@ -830,7 +842,10 @@ describe("OAuthProxy client authentication", () => {
         );
 
         // Passed on, the client took it as its own registration refused.
-        upstream.refuseClient({ error, error_description: "Secret expired" });
+        upstream.refuseClient(
+          { error, error_description: "Secret expired" },
+          status,
+        );
         const refused = await http.refresh(tokens.refresh_token, credentials);
 
         expect(refused.response.status).toBe(400);

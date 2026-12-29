@@ -47,7 +47,11 @@ Set `forwardPkce: true` to send the client's S256 challenge upstream in step 4
 instead of the proxy's. The upstream code then waits for step 7 rather than
 being exchanged in step 5: the proxy checks the client's verifier and redeems the
 code with it. A client that sends a `plain` challenge or none still gets the
-proxy's own pair upstream.
+proxy's own pair upstream. If the provider refuses that exchange, the client
+gets `invalid_grant`, the provider's code and description in its own
+(`Upstream token exchange failed (invalid_client: …)`), since its code cannot be
+redeemed: passed on, `invalid_client` read as the client's own credentials
+refused.
 
 If the provider answers step 5 with an error instead of a code — the user denied
 access on its screen, say — the proxy ends the flow there. It sends the error to

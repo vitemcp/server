@@ -102,6 +102,12 @@ const relayableError = (
       .trim() || undefined,
 });
 
+/** Turns an upstream's refusal, its code and description, into the client's. */
+type UpstreamErrorMapper = (
+  code: string,
+  description: string | undefined,
+) => OAuthProxyError;
+
 /**
  * An upstream's refusal of a refresh, as the client is sent it. There,
  * `invalid_client` and `unauthorized_client` are about the proxy's own
@@ -1309,6 +1315,18 @@ export class OAuthProxy {
 
     const tokenResponse = await this.fetchUpstream(bodyParams, headers);
 
+    // A deferred exchange answers the client's token request, where an
+    // upstream `invalid_client` read as the client's own credentials refused,
+    // and had it drop its registration. Whatever the upstream refused, the
+    // client's code cannot be redeemed, which is `invalid_grant`.
+    const toError: UpstreamErrorMapper = (error, description) =>
+      forwardsPkce
+        ? new OAuthProxyError(
+            "invalid_grant",
+            `Upstream token exchange failed (${[error, description].filter(Boolean).join(": ")})`,
+          )
+        : new OAuthProxyError(error, description);
+
     if (!tokenResponse.ok) {
       let errorCode = "server_error";
       let errorDescription: string | undefined;
@@ -1319,10 +1337,10 @@ export class OAuthProxy {
       } catch {
         errorDescription = `Upstream returned HTTP ${tokenResponse.status} ${tokenResponse.statusText}`;
       }
-      throw new OAuthProxyError(errorCode, errorDescription);
+      throw toError(errorCode, errorDescription);
     }
 
-    const tokens = await this.parseTokenResponse(tokenResponse);
+    const tokens = await this.parseTokenResponse(tokenResponse, toError);
     await this.verifyUpstreamAccessToken(
       tokens.access_token,
       forwardsPkce ? "invalid_grant" : "access_denied",
@@ -1592,7 +1610,7 @@ export class OAuthProxy {
       throw refreshFailure(errorCode, errorDescription);
     }
 
-    const tokens = await this.parseTokenResponse(tokenResponse);
+    const tokens = await this.parseTokenResponse(tokenResponse, refreshFailure);
     await this.verifyUpstreamAccessToken(tokens.access_token, "invalid_grant");
 
     // The client goes on to use either the rotated token or, when the upstream
@@ -2092,8 +2110,15 @@ export class OAuthProxy {
   /**
    * Parse token response that can be either JSON or URL-encoded
    * GitHub Apps return URL-encoded format, most providers return JSON
+   *
+   * `toError` turns a refusal in the body into the error for the client, as
+   * the caller turns one sent with an error status.
    */
-  private async parseTokenResponse(response: Response): Promise<{
+  private async parseTokenResponse(
+    response: Response,
+    toError: UpstreamErrorMapper = (code, description) =>
+      new OAuthProxyError(code, description),
+  ): Promise<{
     access_token: string;
     expires_in?: number;
     id_token?: string;
@@ -2156,10 +2181,13 @@ export class OAuthProxy {
       const text = await response.text();
       const params = new URLSearchParams(text);
 
-      this.rejectUpstreamError({
-        error: params.get("error"),
-        error_description: params.get("error_description"),
-      });
+      this.rejectUpstreamError(
+        {
+          error: params.get("error"),
+          error_description: params.get("error_description"),
+        },
+        toError,
+      );
 
       const rawData = {
         access_token: params.get("access_token") || "",
@@ -2183,7 +2211,7 @@ export class OAuthProxy {
 
     // Default to JSON parsing
     const rawJson = await response.json();
-    this.rejectUpstreamError(rawJson);
+    this.rejectUpstreamError(rawJson, toError);
 
     // A provider may send null for a field it has no value for, as Notion does
     // for `refresh_token`, where RFC 6749 has it left out. Read as left out:
@@ -2421,7 +2449,7 @@ export class OAuthProxy {
       throw refreshFailure(errorCode, errorDescription);
     }
 
-    const tokens = await this.parseTokenResponse(tokenResponse);
+    const tokens = await this.parseTokenResponse(tokenResponse, refreshFailure);
     await this.verifyUpstreamAccessToken(tokens.access_token, "invalid_grant");
 
     // Handle token rotation: if upstream doesn't return new refresh token,
@@ -2447,9 +2475,14 @@ export class OAuthProxy {
    * token, that body failed the schema for want of an access token, and the
    * client was told its own request was malformed (`invalid_request`) instead
    * of what the provider refused. The provider's code and description are
-   * passed on, as the non-2xx paths already do.
+   * passed on through `toError`, as the non-2xx paths pass on theirs: a
+   * refusal of the proxy's own credentials sent with a 200 reached a
+   * refreshing client as its own `invalid_client` (fastmcp#782).
    */
-  private rejectUpstreamError(payload: unknown): void {
+  private rejectUpstreamError(
+    payload: unknown,
+    toError: UpstreamErrorMapper,
+  ): void {
     if (!payload || typeof payload !== "object") {
       return;
     }
@@ -2464,7 +2497,7 @@ export class OAuthProxy {
       return;
     }
 
-    throw new OAuthProxyError(
+    throw toError(
       error,
       typeof error_description === "string" ? error_description : undefined,
     );
