@@ -1005,6 +1005,49 @@ describe("OAuthProxy - Token Response Parsing", () => {
       },
     );
 
+    // Facebook refuses with the error object of its own API, which went on
+    // where a code goes (fastmcp#779).
+    it.each([
+      { contentType: "application/json", enableTokenSwap: true },
+      { contentType: "application/json", enableTokenSwap: false },
+      {
+        contentType: "application/x-www-form-urlencoded",
+        enableTokenSwap: true,
+      },
+    ])(
+      "should answer a refresh refused with an error object by its message ($contentType, token swap: $enableTokenSwap)",
+      async ({ contentType, enableTokenSwap }) => {
+        const proxy = new OAuthProxy({ ...baseConfig, enableTokenSwap });
+        const request = await issueRefreshRequest(proxy, "expired-token");
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code: 190,
+                message: "Session has expired.",
+                type: "OAuthException",
+              },
+            }),
+            { headers: { "Content-Type": contentType }, status: 400 },
+          );
+
+        try {
+          const error = await proxy
+            .exchangeRefreshToken(request)
+            .catch((e: any) => e);
+
+          expect(error.toJSON()).toEqual({
+            error: "invalid_grant",
+            error_description: "Session has expired.",
+          });
+        } finally {
+          globalThis.fetch = originalFetch;
+          proxy.destroy();
+        }
+      },
+    );
+
     it("should still parse JSON error bodies from upstream when available", async () => {
       const proxy = new OAuthProxy({
         ...baseConfig,

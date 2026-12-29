@@ -77,6 +77,31 @@ describe("OAuthProxy - a code the callback cannot redeem", () => {
         }),
     },
     {
+      // Sent on where a code goes, it read `[object Object]` (fastmcp#779).
+      description: "This authorization code has expired.",
+      name: "an error object such as Facebook's",
+      upstream: async () =>
+        Response.json(
+          {
+            error: {
+              code: 100,
+              message: "This authorization code has expired.",
+              type: "OAuthException",
+            },
+          },
+          { status: 400 },
+        ),
+    },
+    {
+      description: "Upstream returned HTTP 503 Service Unavailable",
+      name: "a null body",
+      upstream: async () =>
+        Response.json(null, {
+          status: 503,
+          statusText: "Service Unavailable",
+        }),
+    },
+    {
       // Cleaned up as a provider's own error is, not passed on as it came.
       description: "invalid_grant: C digo expirado",
       name: "a description with characters RFC 6749 does not allow",

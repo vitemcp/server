@@ -2218,7 +2218,15 @@ export class OAuthProxy {
    * every refusal was before. A form is read only when the response declares
    * one, by its media type alone: a 502 page can name that type in a parameter
    * and carry `error=` in a link, and is no provider's refusal. Rejects when
-   * the body is neither, and the caller falls back to the HTTP status.
+   * the body is neither, or JSON that is not an object, such as `null`, and
+   * the caller falls back to the HTTP status.
+   *
+   * A provider may refuse with the error object of its own API instead, as
+   * Facebook does: `{"error":{"message":"…","type":"OAuthException"}}`. That
+   * object went on where a code goes, and reached a client's callback as
+   * `[object Object]` (fastmcp#779). Its message is the description, and no
+   * code is left, so the caller's own applies. Nor is anything else that is
+   * not a string kept.
    */
   private async readUpstreamError(
     response: Response,
@@ -2226,7 +2234,30 @@ export class OAuthProxy {
     const text = await response.text();
 
     try {
-      return JSON.parse(text);
+      const payload: unknown = JSON.parse(text);
+
+      if (!payload || typeof payload !== "object") {
+        throw new Error("The upstream refusal is not a JSON object");
+      }
+
+      const { error, error_description } = payload as {
+        error?: unknown;
+        error_description?: unknown;
+      };
+
+      if (error && typeof error === "object") {
+        const { message } = error as { message?: unknown };
+
+        return {
+          error_description: typeof message === "string" ? message : undefined,
+        };
+      }
+
+      return {
+        error: typeof error === "string" ? error : undefined,
+        error_description:
+          typeof error_description === "string" ? error_description : undefined,
+      };
     } catch (cause) {
       const mediaType = response.headers
         .get("content-type")
