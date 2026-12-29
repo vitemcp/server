@@ -1413,6 +1413,67 @@ describe("building the request", () => {
       },
     );
 
+    // Flattened, a name the rule admits beyond the named properties could not
+    // be sent, and with false a property was sent that the API refuses
+    // (fastmcp#773).
+    it.each([
+      {
+        cases: [
+          [{ name: "lamp", "x-color": "blue" }, true],
+          [{ color: "blue", name: "lamp" }, false],
+        ] as const,
+        propertyNames: { pattern: "^(name|x-[a-z]+)$" },
+      },
+      {
+        cases: [
+          [{}, true],
+          [{ name: "lamp" }, false],
+        ] as const,
+        propertyNames: false,
+      },
+    ])(
+      "is sent whole, held to propertyNames $propertyNames",
+      async ({ cases, propertyNames }) => {
+        const { calls, client } = await withRecordedCalls({
+          info: { title: "Lamps", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/lamps": {
+              post: {
+                operationId: "createLamp",
+                requestBody: {
+                  content: {
+                    "application/json": {
+                      schema: {
+                        properties: { name: { type: "string" } },
+                        propertyNames,
+                        type: "object",
+                      },
+                    },
+                  },
+                  required: true,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+
+        for (const [body, valid] of cases) {
+          const result = await client.callTool({
+            arguments: { body },
+            name: "createLamp",
+          });
+
+          expect(result.isError ?? false).toBe(!valid);
+        }
+
+        expect(calls.map((call) => JSON.parse(call.body ?? ""))).toEqual(
+          cases.filter(([, valid]) => valid).map(([body]) => body),
+        );
+      },
+    );
+
     it("is sent whole when it takes any other key", async () => {
       const { calls, client } = await withRecordedCalls({
         info: { title: "Notes", version: "1.0.0" },

@@ -490,7 +490,8 @@ const describeParameter = (
  * `declaresKeysElsewhere`), wherever it is merged from. Those keys had no
  * argument to go in, and the tool, which refuses any key it does not list,
  * refused every call that sent one. Nor is one that limits how many keys it
- * holds (see `limitsKeyCount`).
+ * holds (see `limitsKeyCount`), or what they are called (see
+ * `constrainsKeyNames`).
  */
 const flattenObject = (
   schema: OpenApiSchema | undefined,
@@ -505,7 +506,8 @@ const flattenObject = (
     isNonEmptyArray(schema.anyOf) ||
     isNonEmptyArray(schema.oneOf) ||
     declaresKeysElsewhere(schema) ||
-    limitsKeyCount(schema)
+    limitsKeyCount(schema) ||
+    constrainsKeyNames(schema)
   ) {
     return undefined;
   }
@@ -641,6 +643,18 @@ const declaresKeysElsewhere = (schema: OpenApiSchema): boolean => {
 const limitsKeyCount = (schema: OpenApiSchema): boolean =>
   (typeof schema.minProperties === "number" && schema.minProperties > 0) ||
   typeof schema.maxProperties === "number";
+
+/**
+ * Whether a schema holds the names of an object's keys to a rule, with
+ * `propertyNames` set to `false` or to a schema that says anything; `true` and
+ * `{}` admit every name. Flattened, the rule was lost: a name it admits beyond
+ * the named properties had no argument to go in, and with `false`, which
+ * admits none, a property was sent that the API refuses (fastmcp#773).
+ */
+const constrainsKeyNames = (schema: OpenApiSchema): boolean =>
+  schema.propertyNames === false ||
+  (isPropertyMap(schema.propertyNames) &&
+    Object.keys(schema.propertyNames).length > 0);
 
 /** `true` or a schema: what `additionalProperties` takes other keys with. */
 const opensObject = (value: unknown): boolean =>

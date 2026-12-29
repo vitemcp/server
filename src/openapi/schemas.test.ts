@@ -1159,6 +1159,58 @@ describe("request bodies", () => {
     });
   });
 
+  // Flattened, the rule was lost: a name it admits beyond the named
+  // properties could not be sent, and with false a property was sent that the
+  // API refuses (fastmcp#773).
+  describe("a body that holds the names of its keys to a rule", () => {
+    const lamp = {
+      properties: { name: { type: "string" } },
+      type: "object",
+    };
+
+    it.each([
+      ["propertyNames: false", { ...lamp, propertyNames: false }],
+      [
+        "a propertyNames pattern",
+        { ...lamp, propertyNames: { pattern: "^(name|x-[a-z]+)$" } },
+      ],
+      [
+        "propertyNames in an allOf branch",
+        { allOf: [{ ...lamp, propertyNames: { maxLength: 8 } }] },
+      ],
+    ])("is kept whole when it has %s", (_label, schema) => {
+      const [{ binding }] = bind({
+        openapi: "3.1.0",
+        paths: { "/lamps": { post: { requestBody: jsonBody(schema) } } },
+      });
+
+      expect(binding.wholeBodyKey).toBe("body");
+      expect(binding.inputSchema.properties).toEqual({ body: schema });
+    });
+
+    it.each([
+      ["propertyNames: true", true],
+      ["propertyNames: {}", {}],
+    ])(
+      "is flattened when it has %s, which admits every name",
+      (_label, rule) => {
+        const [{ binding }] = bind({
+          openapi: "3.1.0",
+          paths: {
+            "/lamps": {
+              post: { requestBody: jsonBody({ ...lamp, propertyNames: rule }) },
+            },
+          },
+        });
+
+        expect(binding.wholeBodyKey).toBeUndefined();
+        expect(Object.keys(binding.inputSchema.properties ?? {})).toEqual([
+          "name",
+        ]);
+      },
+    );
+  });
+
   it("keeps an object that declares no keys whole, so it can still be sent", () => {
     const schema = {
       additionalProperties: false,
