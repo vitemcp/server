@@ -1633,6 +1633,81 @@ describe("building the request", () => {
       );
     });
 
+    // What was not an object was sent as text of its own: a string as
+    // written, past the encoding its fields have, and null as `null`
+    // (fastmcp#786).
+    it.each([
+      { base: {}, label: "no type", openapi: "3.1.0", sibling: {} },
+      {
+        base: { type: ["object", "null"] },
+        label: "null allowed",
+        openapi: "3.1.0",
+        sibling: {},
+      },
+      {
+        base: {},
+        label: "a nullable reference",
+        openapi: "3.0.3",
+        sibling: { nullable: true },
+      },
+    ])(
+      "takes only an object for a form body kept whole, with $label",
+      async ({ base, openapi, sibling }) => {
+        const { calls, client } = await withRecordedCalls({
+          components: {
+            schemas: {
+              Base: {
+                properties: { id: { type: "string" } },
+                required: ["id"],
+                ...base,
+              },
+            },
+          },
+          info: { title: "Widgets", version: "1.0.0" },
+          openapi,
+          paths: {
+            "/widgets": {
+              post: {
+                operationId: "createWidget",
+                requestBody: {
+                  content: {
+                    "application/x-www-form-urlencoded": {
+                      schema: {
+                        $ref: "#/components/schemas/Base",
+                        minProperties: 1,
+                        ...sibling,
+                      },
+                    },
+                  },
+                  required: true,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+
+        for (const body of ["id=W1&label=lamp", ["W1"], 1, null]) {
+          const refused = await client.callTool({
+            arguments: { body },
+            name: "createWidget",
+          });
+
+          expect(refused.isError, JSON.stringify(body)).toBe(true);
+        }
+
+        expect(calls).toEqual([]);
+
+        const sent = await client.callTool({
+          arguments: { body: { id: "W1", label: "lamp" } },
+          name: "createWidget",
+        });
+
+        expect(sent.isError).toBeFalsy();
+        expect(calls[0].body).toBe("id=W1&label=lamp");
+      },
+    );
+
     const widget = {
       patternProperties: { "^x-": { type: "integer" } },
       properties: { name: { type: "string" } },

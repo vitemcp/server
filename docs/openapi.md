@@ -454,7 +454,9 @@ read as a URL of its own.
   is one such value per item, and a string is sent as given. Any other
   `contentType` keeps the default above, and so does a `deepObject` entry, but
   for an array of scalars, which is sent as a `deepObject` query parameter's is:
-  `expand[]=customer&expand[]=invoice`.
+  `expand[]=customer&expand[]=invoice`. A form body taken whole as `body` has to
+  be an object, even where its schema leaves out `type` or allows `null`: a form
+  is fields, and anything else was sent as text of its own.
 - **A body on a `GET`** is legal in OpenAPI and rejected by `fetch`, so it is
   left out of the schema rather than advertised and then refused.
 - **No response validation** beyond the optional `outputSchema`.

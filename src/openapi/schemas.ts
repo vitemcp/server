@@ -302,7 +302,20 @@ const describeBody = (
   // alternatives with `anyOf` or `oneOf`, or one that takes keys besides those
   // it names: there is nothing to flatten, so the whole body becomes one
   // argument, validated against all of its schema.
-  properties.set("body", wholeBody(schema));
+  //
+  // A form is fields, so a whole form body is an object, which its schema need
+  // not say, as a `$ref` beside `minProperties` does not, or may let `null`
+  // through. What was not an object was sent as text of its own: a string as
+  // written, past the encoding its fields have, and `null` as `null`
+  // (fastmcp#786).
+  properties.set(
+    "body",
+    wholeBody(
+      kind === "form" && schema.type !== "object"
+        ? { ...schema, type: "object" }
+        : schema,
+    ),
+  );
 
   return { encoding, properties, required, wholeBodyKey: "body" };
 };
