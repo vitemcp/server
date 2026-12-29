@@ -142,6 +142,35 @@ describe("buildDevCommand", () => {
     expect(command.at(-1)).toBe(`{"text":"it's"}`);
   });
 
+  // On Windows npx is a batch file, so cmd.exe reads the arguments a second
+  // time, with these characters outside the JSON's quotes, and a line break
+  // ends the command (fastmcp#757).
+  it.each([{ text: "R&D <a> | b^2 > c" }, { text: 'say "hi" & C:\\R&D' }])(
+    "keeps the value of $text in tool args, without characters cmd.exe reads",
+    (args) => {
+      const toolArgs = buildDevCommand({
+        configPath: "/tmp/cfg.json",
+        file: "server.ts",
+        tool: "echo",
+        toolArgs: JSON.stringify(args, null, 2),
+      }).at(-1)!;
+
+      expect(toolArgs).not.toMatch(/[&<>^|\r\n]/);
+      expect(JSON.parse(toolArgs)).toEqual(args);
+    },
+  );
+
+  it("leaves tool args that are not JSON for mcp-cli to report", () => {
+    const command = buildDevCommand({
+      configPath: "/tmp/cfg.json",
+      file: "server.ts",
+      tool: "echo",
+      toolArgs: "{a&b}",
+    });
+
+    expect(command.at(-1)).toBe("{a&b}");
+  });
+
   it("keeps paths containing spaces intact", () => {
     const command = buildDevCommand({
       configPath: "/tmp/my configs/cfg.json",
