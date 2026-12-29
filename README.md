@@ -1051,7 +1051,7 @@ For non-OAuth scenarios (API keys, custom tokens), use the `authenticate` option
 const server = new ViteMCP({
   name: "My Server",
   version: "1.0.0",
-  authenticate: (request) => {
+  authenticate: async (request) => {
     const apiKey = request.headers.get("x-api-key");
 
     if (apiKey !== "123") {
@@ -1068,7 +1068,7 @@ const server = new ViteMCP({
 server.addTool({
   name: "sayHello",
   execute: async (args, { auth }) => {
-    return `Hello, ${auth.id}!`;
+    return `Hello, ${auth?.id}!`;
   },
 });
 ```
