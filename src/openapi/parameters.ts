@@ -280,7 +280,8 @@ export const serializePathParameter = (
 
 /**
  * Serializes a header parameter in the comma-joined `simple` style headers
- * take. It is not percent-encoded, since a header value is not a URL.
+ * take. It is not percent-encoded, since a header value is not a URL. An
+ * object in it is JSON text, written as `toHeaderJson` writes it.
  */
 export const serializeSimpleParameter = (
   parameter: OpenApiParameter,
@@ -288,9 +289,13 @@ export const serializeSimpleParameter = (
 ): string => {
   const explode = parameter.explode ?? false;
   const value = withoutNullMembers(given);
+  const text = (item: unknown): string =>
+    typeof item === "object" && item !== null
+      ? toHeaderJson(item)
+      : String(item);
 
   if (Array.isArray(value)) {
-    return value.map(stringify).join(",");
+    return value.map(text).join(",");
   }
 
   if (isRecord(value)) {
@@ -298,17 +303,26 @@ export const serializeSimpleParameter = (
       .flatMap(([key, entry]) =>
         entry === undefined
           ? []
-          : [
-              explode
-                ? `${key}=${stringify(entry)}`
-                : `${key},${stringify(entry)}`,
-            ],
+          : [explode ? `${key}=${text(entry)}` : `${key},${text(entry)}`],
       )
       .join(",");
   }
 
-  return stringify(value);
+  return text(value);
 };
+
+/**
+ * JSON text a header can carry. A header is bytes, one to a character, so
+ * `Headers` refused a character past U+00FF, as `東京` is, and sent one past
+ * U+007F, as `é` is, as a byte no JSON reader takes for it. JSON can write
+ * any character as `\uXXXX`, and one beyond U+FFFF as a pair of them, which
+ * a JSON reader reads back as the character it was (fastmcp#793).
+ */
+export const toHeaderJson = (value: unknown): string =>
+  JSON.stringify(value).replace(
+    /[^\x20-\x7E]/g,
+    (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 
 const DELIMITERS: Record<string, string> = {
   form: ",",

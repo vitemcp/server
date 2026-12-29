@@ -20,6 +20,7 @@ import {
   serializeCookieParameter,
   serializePathParameter,
   serializeSimpleParameter,
+  toHeaderJson,
   toQueryString,
 } from "./parameters.js";
 
@@ -88,7 +89,9 @@ export const executeRequest = async <T extends ViteMCPAuth>(
     const [parameter, given] = binder.json
       ? [
           { in: binder.parameter.in, name: binder.parameter.name },
-          JSON.stringify(value),
+          binder.parameter.in === "header"
+            ? toHeaderJson(value)
+            : JSON.stringify(value),
         ]
       : [binder.parameter, value];
 

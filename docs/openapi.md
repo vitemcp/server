@@ -287,8 +287,11 @@ A parameter given as `content` instead of `schema` takes its media type's schema
 when that media type is JSON — `application/json`, or one with a `+json` suffix
 such as `application/vnd.api+json` — and its value is sent as one JSON text,
 wherever the parameter goes: `filter: { status: "sold" }` is sent as
-`?filter=%7B%22status%22%3A%22sold%22%7D`. A parameter given any other media
-type takes a string, sent as it is.
+`?filter=%7B%22status%22%3A%22sold%22%7D`. JSON text in a header, given as
+content or as an object in an array, writes a character past ASCII as `\uXXXX`,
+since a header carries a byte per character: `{ city: "東京" }` is sent as
+`{"city":"\u6771\u4eac"}`. A parameter given any other media type takes a
+string, sent as it is.
 
 `components.schemas` referenced by an operation travel with it as `$defs` —
 only the ones it actually reaches, so `tools/list` does not carry the whole

@@ -319,6 +319,71 @@ describe("building the request", () => {
     expect(calls).toHaveLength(1);
   });
 
+  // `Headers` refused a character past U+00FF, and sent one past U+007F as a
+  // byte no JSON reader takes for it (fastmcp#793).
+  it.each([
+    {
+      given: (filter: object) => filter,
+      label: "given as JSON content",
+      parameter: {
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/Filter" },
+          },
+        },
+      },
+    },
+    {
+      given: (filter: object) => [filter],
+      label: "of objects",
+      parameter: {
+        schema: {
+          items: { $ref: "#/components/schemas/Filter" },
+          type: "array",
+        },
+      },
+    },
+  ])(
+    "sends JSON text in a header $label as ASCII that reads back as it was",
+    async ({ given, parameter }) => {
+      const { calls, client } = await withRecordedCalls({
+        components: {
+          schemas: {
+            Filter: {
+              properties: {
+                city: { type: "string" },
+                label: { type: "string" },
+              },
+              type: "object",
+            },
+          },
+        },
+        info: { title: "Items", version: "1.0.0" },
+        openapi: "3.1.0",
+        paths: {
+          "/items": {
+            get: {
+              operationId: "listItems",
+              parameters: [{ ...parameter, in: "header", name: "X-Filter" }],
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.test" }],
+      });
+      const filter = { city: "東京", label: "café 📈" };
+
+      const result = await client.callTool({
+        arguments: { "X-Filter": given(filter) },
+        name: "listItems",
+      });
+      const sent = calls[0]?.headers.get("x-filter") ?? "";
+
+      expect(result.isError).toBeFalsy();
+      expect(sent).toMatch(/^[\x20-\x7E]+$/);
+      expect(JSON.parse(sent)).toEqual(filter);
+    },
+  );
+
   // Encoded with the commas inside the items, the commas between them could
   // not be told apart: `fields=x%2Cy%2Cz` (fastmcp#691).
   it("leaves the commas between unexploded query items as they are", async () => {
