@@ -372,7 +372,7 @@ const parameterName = (pair: string): string =>
 
 /**
  * The address of a call: the operation's path appended to the server URL's,
- * and its query after the server URL's own.
+ * and its query after the server URL's own and the path's.
  *
  * Resolved against the server URL with a `/` added to its end, a query or
  * fragment there took the `/`, so the path replaced the last segment of the
@@ -384,8 +384,9 @@ const parameterName = (pair: string): string =>
  *
  * Appended as text and then parsed, a `#` the document writes into a path
  * starts a fragment, as Box's `/files/{file_id}#get_shared_link` means it to.
- * No fragment is sent. The server URL's query is sent as written, less a
- * parameter the configured `query` replaces, whose name `replaced` holds.
+ * No fragment is sent. The queries of the server URL and the path are sent as
+ * written, less a parameter the configured `query` replaces, whose name
+ * `replaced` holds.
  */
 const requestUrl = (
   baseUrl: string,
@@ -393,18 +394,23 @@ const requestUrl = (
   query: string,
   replaced: ReadonlySet<string>,
 ): URL => {
+  const kept = (search: string) =>
+    search
+      .slice(1)
+      .split("&")
+      .filter((pair) => pair !== "" && !replaced.has(parameterName(pair)));
   const server = new URL(baseUrl);
-  const own = server.search
-    .slice(1)
-    .split("&")
-    .filter((pair) => pair !== "" && !replaced.has(parameterName(pair)));
+  const own = kept(server.search);
 
   server.search = "";
   server.hash = "";
 
   const url = new URL(`${trimSlash(server.href)}/${path}`);
 
-  url.search = [...own, query].filter(Boolean).join("&");
+  // A path may hold a query of its own, as an API with one endpoint for every
+  // action has, in `/?Action=DescribeUsers`. It was replaced by the call's,
+  // and every call reached the API with no action (fastmcp#781).
+  url.search = [...own, ...kept(url.search), query].filter(Boolean).join("&");
   url.hash = "";
 
   return url;

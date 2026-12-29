@@ -390,7 +390,9 @@ The operation's path is appended to the server URL's path, as OpenAPI says,
 rather than resolved against it. A query on the server URL, or on `baseUrl`,
 is sent with every call, ahead of the operation's own query parameters: an
 argument for one of the same name is sent beside it, and the `query` option
-replaces it. No fragment is sent, nor one written into a path, as Box's
+replaces it. So is a query written into the path, as in `/?Action=DescribeUsers`
+for an API with one endpoint for every action, after the server URL's. No
+fragment is sent, nor one written into a path, as Box's
 `/files/{file_id}#get_shared_link` is. Resolved, a query or fragment took the
 place of the server path's last segment and the query was lost, and a path
 whose first segment holds a colon, such as `/documents:analyzeEntities`, was

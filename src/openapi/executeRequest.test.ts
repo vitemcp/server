@@ -483,6 +483,94 @@ describe("building the request", () => {
     });
   });
 
+  // An API with one endpoint for every action names it in the path's query,
+  // which the call's replaced (fastmcp#781).
+  describe("a path with a query of its own", () => {
+    const actions = (path: string, server: string): OpenApiDocument => ({
+      info: { title: "Users", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        [path]: {
+          get: {
+            operationId: "describeUsers",
+            parameters: [
+              ...(path.includes("{kind}")
+                ? [
+                    {
+                      in: "path" as const,
+                      name: "kind",
+                      required: true,
+                      schema: { type: "string" },
+                    },
+                  ]
+                : []),
+              { in: "query", name: "limit", schema: { type: "integer" } },
+            ],
+          },
+        },
+      },
+      servers: [{ url: server }],
+    });
+
+    it.each([
+      {
+        args: {},
+        expected: "https://api.example.test/v1/?Action=DescribeUsers",
+        label: "alone",
+        path: "/?Action=DescribeUsers",
+        server: "https://api.example.test/v1",
+      },
+      {
+        args: { limit: 5 },
+        expected: "https://api.example.test/v1/?Action=DescribeUsers&limit=5",
+        label: "before a query parameter",
+        path: "/?Action=DescribeUsers",
+        server: "https://api.example.test/v1",
+      },
+      {
+        args: { limit: 5 },
+        expected:
+          "https://api.example.test/v1/?key=1&Action=DescribeUsers&limit=5",
+        label: "after a server query",
+        path: "/?Action=DescribeUsers",
+        server: "https://api.example.test/v1?key=1",
+      },
+      {
+        args: { kind: "a&b" },
+        expected: "https://api.example.test/v1/pets?kind=a%26b",
+        label: "with a path parameter in it",
+        path: "/pets?kind={kind}#list",
+        server: "https://api.example.test/v1",
+      },
+    ])("keeps it, $label", async ({ args, expected, path, server }) => {
+      const { calls, client } = await withRecordedCalls(actions(path, server));
+
+      const result = await client.callTool({
+        arguments: args,
+        name: "describeUsers",
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(calls[0].url.toString()).toBe(expected);
+    });
+
+    it("lets the configured query replace a parameter it names", async () => {
+      const { calls, client } = await withRecordedCalls(
+        actions(
+          "/?Action=DescribeUsers&key=placeholder",
+          "https://api.example.test/v1",
+        ),
+        { query: { key: "configured" } },
+      );
+
+      await client.callTool({ arguments: {}, name: "describeUsers" });
+
+      expect(calls[0].url.toString()).toBe(
+        "https://api.example.test/v1/?Action=DescribeUsers&key=configured",
+      );
+    });
+  });
+
   // Resolved as a relative reference, `documents:analyzeEntities` read as a
   // scheme, and the call went to that instead of the API.
   it("appends a path whose first segment holds a colon", async () => {
