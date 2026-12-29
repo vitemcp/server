@@ -158,7 +158,9 @@ export class JWKSVerifier implements TokenVerifier {
         iat: payload.iat,
         iss: payload.iss,
         jti: payload.jti || "",
-        scope: this.parseScope(payload.scope),
+        // Microsoft Entra ID and Okta name the claim `scp`, which left every
+        // such token with no scopes (fastmcp#776).
+        scope: this.parseScope(payload.scope ?? payload.scp),
       };
 
       return {

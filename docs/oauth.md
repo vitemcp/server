@@ -941,6 +941,9 @@ if (result.valid) console.log(result.claims);
 else console.log(result.error);
 ```
 
+`result.claims.scope` is an array of scopes, read from the token's `scope` claim
+or, when it has none, from `scp`, the name Microsoft Entra ID and Okta give it.
+
 Keys are cached and the cooldown prevents hammering the JWKS endpoint during key
 rotation. `jose` is loaded lazily, so it costs nothing if you never instantiate
 a verifier.

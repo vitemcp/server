@@ -51,6 +51,26 @@ describe("JWKSVerifier", () => {
       expect(result.claims?.scope).toEqual([]);
     });
 
+    // fastmcp#776
+    it.each([
+      ["a Microsoft Entra ID token", "User.Read Mail.Read"],
+      ["an Okta token", ["User.Read", "Mail.Read"]],
+    ])("should read the scopes of %s from scp", async (_, scp) => {
+      const result = await verifyPayload({ scp, sub: "user-1" });
+
+      expect(result.claims?.scope).toEqual(["User.Read", "Mail.Read"]);
+    });
+
+    it("should prefer scope when a token has both claims", async () => {
+      const result = await verifyPayload({
+        scope: "read:user",
+        scp: "write:data",
+        sub: "user-1",
+      });
+
+      expect(result.claims?.scope).toEqual(["read:user"]);
+    });
+
     it("should always produce the string[] that JWTClaims declares", async () => {
       for (const scope of ["read", ["read"], undefined, "", 42]) {
         const result = await verifyPayload({ scope, sub: "user-1" });
