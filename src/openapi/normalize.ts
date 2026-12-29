@@ -1,5 +1,10 @@
 import type { OpenApiDocument, OpenApiSchema } from "./types.js";
 
+import {
+  toUnicodePattern,
+  toUnicodePatternProperties,
+} from "../unicodePatterns.js";
+
 export type SchemaNormalizer = {
   /**
    * Every definition hoisted so far, keyed by its `$defs` name. Grows as
@@ -147,11 +152,18 @@ export const createSchemaNormalizer = (
       }
 
       if (SCHEMA_MAP_KEYWORDS.has(key) && entry && typeof entry === "object") {
-        result[key] = Object.fromEntries(
+        const schemas = Object.fromEntries(
           Object.entries(entry as Record<string, unknown>).map(
             ([name, schema]) => [name, rewrite(schema)],
           ),
         );
+
+        // A `patternProperties` key is a pattern as well, which AJV compiles
+        // as it does a `pattern` (fastmcp#767).
+        result[key] =
+          key === "patternProperties"
+            ? toUnicodePatternProperties(schemas)
+            : schemas;
         continue;
       }
 
@@ -385,8 +397,15 @@ export const isMarked = (
  * translate it into here, so it is dropped. And a `type` list that names a
  * type twice, as PostHog's `["boolean", "null", "null"]` does, is refused by
  * every dialect's meta-schema, which failed the tool's whole input schema;
- * naming each type once means the same. A `pattern` AJV cannot compile is
- * rewritten, or left out, by `toUnicodePattern`.
+ * naming each type once means the same.
+ *
+ * And a `pattern` AJV cannot compile is rewritten, or left out, by
+ * `toUnicodePattern`. OpenAPI 3.0 patterns follow ECMA-262 5.1, which takes an
+ * escape on any punctuation, and documents write them, as in `^\d{2}\:\d{2}$`
+ * or `^[A-Z0-9\_]+$`, which AJV's `u` flag refuses. In an input schema such a
+ * pattern failed every call to the tool before it was sent, and in an output
+ * schema it failed the call after the API had been called (fastmcp#745). Left
+ * out, the API checks the value itself.
  */
 const normalizeKeywords = (
   schema: Record<string, unknown>,
@@ -459,65 +478,6 @@ const normalizeKeywords = (
 
 const repeatsAType = (type: unknown): type is unknown[] =>
   Array.isArray(type) && new Set(type).size < type.length;
-
-/**
- * Returns `pattern` as a regular expression AJV compiles: as written when it
- * is one, without its unneeded escapes when that makes it one, and otherwise
- * `undefined`, so that it is left out and the API checks the value itself.
- *
- * AJV compiles a pattern with the `u` flag, as the MCP SDK client does, and
- * that flag refuses an escape that is not needed. OpenAPI 3.0 patterns follow
- * ECMA-262 5.1, which takes one on any punctuation, and documents write them,
- * as in `^\d{2}\:\d{2}$` or `^[A-Z0-9\_]+$`. In an input schema such a
- * pattern failed every call to the tool before it was sent, and in an output
- * schema it failed the call after the API had been called. One written for
- * another language, such as one starting with Python's `(?i)`, still fails
- * without them (fastmcp#745).
- */
-const toUnicodePattern = (pattern: string): string | undefined => {
-  if (compilesAsUnicode(pattern)) {
-    return pattern;
-  }
-
-  const unescaped = removeUnneededEscapes(pattern);
-
-  return compilesAsUnicode(unescaped) ? unescaped : undefined;
-};
-
-const compilesAsUnicode = (pattern: string): boolean => {
-  try {
-    new RegExp(pattern, "u");
-
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Removes the backslash from punctuation that means nothing special, which
- * does not change what the pattern matches. Letters and digits keep theirs:
- * they are classes such as `\d`, back-references, or another language's
- * syntax, such as Python's `\Z`. A hyphen keeps its backslash inside a class,
- * where it could otherwise form a range.
- */
-const removeUnneededEscapes = (pattern: string): string => {
-  let inClass = false;
-
-  return pattern.replace(/\\(.)|[[\]]/gsu, (token, escaped?: string) => {
-    if (escaped === undefined) {
-      inClass = token === "[";
-
-      return token;
-    }
-
-    const isNeeded =
-      /[\dA-Za-z^$\\.*+?()[\]{}|/]/u.test(escaped) ||
-      (inClass && escaped === "-");
-
-    return isNeeded ? token : escaped;
-  });
-};
 
 /**
  * Reads an RFC 6901 JSON Pointer, given as the path part of a fragment.

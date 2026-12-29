@@ -254,6 +254,28 @@ describe("OpenAPI keywords that JSON Schema does not have", () => {
     });
   });
 
+  // AJV compiles a key of `patternProperties` as it does a `pattern`, so one
+  // like `^x\-` failed every call to the tool (fastmcp#767).
+  it("rewrites a patternProperties key AJV cannot compile, and admits any name for one no form of compiles", () => {
+    expect(
+      normalize({
+        additionalProperties: false,
+        patternProperties: {
+          "(?i)^y-": { type: "integer" },
+          "^x\\-": { pattern: "^\\d\\:\\d$", type: "string" },
+        },
+        type: "object",
+      }),
+    ).toEqual({
+      additionalProperties: false,
+      patternProperties: {
+        ".*": {},
+        "^x-": { pattern: "^\\d:\\d$", type: "string" },
+      },
+      type: "object",
+    });
+  });
+
   it("leaves a repeated type list inside example data alone", () => {
     expect(
       normalize({

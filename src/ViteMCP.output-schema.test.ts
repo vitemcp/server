@@ -231,3 +231,71 @@ test("lists and calls a tool whose Zod 4.3 schemas name definitions with an id",
     });
   }
 });
+
+// The SDK client compiles a tool's output schema to check its result, with
+// the `u` flag, which refuses an escape that is not needed: the call threw
+// before the client looked at the result (fastmcp#767).
+const UNNEEDED_ESCAPE = new RegExp(String.raw`^\d{2}\:\d{2}$`);
+
+test.each([
+  {
+    advertised: "^\\d{2}:\\d{2}$",
+    library: "Zod 4",
+    outputSchema: z.object({ time: z.string().regex(UNNEEDED_ESCAPE) }),
+    time: "09:30",
+  },
+  {
+    advertised: "^https:\\/\\/",
+    library: "Zod 3, from startsWith()",
+    outputSchema: z3.object({ time: z3.string().startsWith("https://") }),
+    time: "https://example.com",
+  },
+  {
+    advertised: "^\\d{2}:\\d{2}$",
+    library: "ArkType",
+    outputSchema: type({ time: UNNEEDED_ESCAPE }),
+    time: "09:30",
+  },
+  {
+    advertised: undefined,
+    library: "Zod 4, with a pattern no form of compiles",
+    outputSchema: z.object({ time: z.string().regex(/^[\w-:]+$/) }),
+    time: "09:30",
+  },
+])(
+  "calls a tool whose $library output schema has a regex the u flag refuses",
+  async ({ advertised, outputSchema, time }) => {
+    const server = serving(outputSchema, { time });
+    let listed: unknown;
+    let result: unknown;
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        [{ outputSchema: listed }] = (await client.listTools()).tools;
+        result = withoutEnvelope(
+          await client.callTool({ arguments: {}, name: "t" }),
+        );
+      },
+      server,
+    });
+
+    expect(result).toEqual({
+      content: [{ text: JSON.stringify({ time }), type: "text" }],
+      structuredContent: { time },
+    });
+    expect(
+      (listed as { properties: { time: { pattern?: string } } }).properties.time
+        .pattern,
+    ).toBe(advertised);
+  },
+);
+
+test("still validates a result against the regex it advertises without its escapes", async () => {
+  const result = await callTool(
+    serving(z.object({ time: z.string().regex(UNNEEDED_ESCAPE) }), {
+      time: "half past nine",
+    }),
+  );
+
+  expect(result).toMatchObject({ isError: true });
+});

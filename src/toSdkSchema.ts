@@ -3,6 +3,7 @@ import type { JsonSchema } from "xsschema";
 
 import { mergeObjectIntersections } from "./mergeObjectIntersections.js";
 import { withOwnKeysOnly } from "./ownKeysOnly.js";
+import { withUnicodePatterns } from "./unicodePatterns.js";
 import { withoutRegistryIds } from "./withoutRegistryIds.js";
 
 /**
@@ -174,9 +175,14 @@ export const valibotToJsonSchema: JsonSchemaConverter = async (schema, io) => {
  * undeclared keys it strips, so only its intersections allow no result at
  * all. Another library's closed operand is a strict object, and its
  * intersection is refused at runtime as well, so it is described as it is.
+ *
+ * Its regular expressions are advertised as AJV compiles them (see
+ * `withUnicodePatterns`): the SDK client checks each result against the
+ * output schema, and one it could not compile made every call to the tool
+ * throw. The tool's own validation is left as it was.
  */
 const advertisedOutput = (json: JsonSchema, vendor: string): JsonSchema =>
-  vendor === "zod" ? mergeObjectIntersections(json) : json;
+  withUnicodePatterns(vendor === "zod" ? mergeObjectIntersections(json) : json);
 
 /** `standard`, carrying `advertised` as its JSON Schema, input and output. */
 const advertising = <P extends StandardSchemaV1.Props>(

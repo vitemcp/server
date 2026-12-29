@@ -1103,6 +1103,62 @@ describe("fromOpenAPI, a pattern AJV cannot compile as written", () => {
 
     await client.close();
   });
+
+  // The key of `patternProperties` is compiled as a `pattern` is, and was
+  // left as written: every call threw (fastmcp#767).
+  it("returns structured output under a patternProperties key with one", async () => {
+    const client = await connect(
+      await fromOpenAPI({
+        fetch: (async () =>
+          Response.json({ "x-color": "blue", "y-size": 3 })) as typeof fetch,
+        outputSchema: true,
+        spec: {
+          info: { title: "Lamps", version: "1.0.0" },
+          openapi: "3.1.0",
+          paths: {
+            "/lamps/{id}": {
+              get: {
+                operationId: "getLamp",
+                parameters: [
+                  { in: "path", name: "id", schema: { type: "string" } },
+                ],
+                responses: {
+                  "200": {
+                    content: {
+                      "application/json": {
+                        schema: {
+                          additionalProperties: false,
+                          patternProperties: {
+                            [String.raw`(?i)^y-`]: { type: "integer" },
+                            [String.raw`^x\-`]: { type: "string" },
+                          },
+                          type: "object",
+                        },
+                      },
+                    },
+                    description: "The lamp",
+                  },
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.com" }],
+        },
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: { id: "W1" },
+      name: "getLamp",
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({
+      "x-color": "blue",
+      "y-size": 3,
+    });
+
+    await client.close();
+  });
 });
 
 /**

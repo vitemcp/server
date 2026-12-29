@@ -385,6 +385,8 @@ When `outputSchema` is provided, ViteMCP validates `structuredContent` before se
 
 What is sent is what the schema parses the result to, with a default filled in, a transform applied, and any key the schema strips left out. That is the side of the schema `tools/list` advertises, and `execute` is typed to return the other side, what the schema accepts.
 
+The MCP SDK client checks each result against the advertised schema, compiling its regular expressions with the `u` flag, which refuses a backslash that is not needed. So a pattern is advertised without one on punctuation that needs none, such as Zod 3's `^https\:\/\/` for `startsWith("https://")`, and one that still does not compile, such as `^[\w-:]+$`, is left out. ViteMCP still validates the result against the pattern as written.
+
 ViteMCP tells a structured payload apart from MCP content blocks by shape, so a payload that looks like one of the other shapes needs saying outright. Return it under `structuredContent` and there is nothing left to infer — the JSON text fallback is still written for you:
 
 ```typescript
