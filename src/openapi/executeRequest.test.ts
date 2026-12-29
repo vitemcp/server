@@ -1599,6 +1599,96 @@ describe("building the request", () => {
       });
     });
 
+    // Flattened, no argument sent no body at all, and null could not be sent
+    // (fastmcp#790).
+    const lamp = {
+      properties: { name: { type: "string" } },
+      required: ["name"],
+      type: "object",
+    };
+
+    it.each([
+      {
+        label: "nullable",
+        openapi: "3.0.3",
+        required: false,
+        schema: { ...lamp, nullable: true },
+      },
+      {
+        label: "nullable",
+        openapi: "3.0.3",
+        required: true,
+        schema: { ...lamp, nullable: true },
+      },
+      {
+        label: "null in its type",
+        openapi: "3.1.0",
+        required: false,
+        schema: { ...lamp, type: ["object", "null"] },
+      },
+      {
+        label: "null in its type",
+        openapi: "3.1.0",
+        required: true,
+        schema: { ...lamp, type: ["object", "null"] },
+      },
+      {
+        label: "a reference to a nullable one",
+        openapi: "3.0.3",
+        required: true,
+        schema: { $ref: "#/components/schemas/Lamp" },
+      },
+    ])(
+      "tells null from no body for one that is $label (OpenAPI $openapi, required: $required)",
+      async ({ openapi, required, schema }) => {
+        const { calls, client } = await withRecordedCalls({
+          components: {
+            schemas: { Lamp: { ...lamp, nullable: true } },
+          },
+          info: { title: "Lamps", version: "1.0.0" },
+          openapi,
+          paths: {
+            "/lamps": {
+              post: {
+                operationId: "createLamp",
+                requestBody: {
+                  content: { "application/json": { schema } },
+                  required,
+                },
+              },
+            },
+          },
+          servers: [{ url: "https://api.example.test" }],
+        });
+        const { tools } = await client.listTools();
+        const advertised = jsonSchemaAdapter(tools[0].inputSchema)["~standard"];
+
+        for (const { args, sent, valid } of [
+          { args: { body: null }, sent: "null", valid: true },
+          {
+            args: { body: { name: "lamp" } },
+            sent: '{"name":"lamp"}',
+            valid: true,
+          },
+          { args: { body: {} }, valid: false },
+          { args: {}, sent: undefined, valid: !required },
+        ]) {
+          calls.length = 0;
+
+          const result = await client.callTool({
+            arguments: args,
+            name: "createLamp",
+          });
+
+          expect(result.isError ?? false, JSON.stringify(args)).toBe(!valid);
+          expect((await advertised.validate(args)).issues === undefined).toBe(
+            valid,
+          );
+          expect(calls.map((call) => call.body)).toEqual(valid ? [sent] : []);
+        }
+      },
+    );
+
     it("is form-encoded whole when the document declares a form", async () => {
       const { calls, client } = await withRecordedCalls({
         info: { title: "Labels", version: "1.0.0" },

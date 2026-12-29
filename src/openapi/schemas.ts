@@ -275,9 +275,15 @@ const describeBody = (
   // A body that takes keys besides those it names is not flattened either: its
   // named keys became arguments of a tool that refuses any other, so the keys
   // the caller chooses were refused before anything was sent.
-  const object = takesOtherKeys(schema, normalizer.definitions)
-    ? undefined
-    : flattenObject(schema, normalizer.definitions);
+  //
+  // Nor is a JSON body that may be `null`, which arguments of its own have no
+  // way to say: no argument sends no body at all, and `null` could not be sent
+  // (fastmcp#790). A form cannot carry it either way.
+  const object =
+    takesOtherKeys(schema, normalizer.definitions) ||
+    (kind === "json" && takesNull(schema, normalizer.definitions))
+      ? undefined
+      : flattenObject(schema, normalizer.definitions);
 
   // An object that declares no properties is not one without a body: it is a
   // dictionary, whose keys are the caller's to choose, or an object that must
@@ -617,6 +623,30 @@ const takesOtherKeys = (
       : undefined;
 
   return target ? takesOtherKeys(target, definitions, depth + 1) : false;
+};
+
+/**
+ * Whether a schema takes `null` by its `type`, as an OpenAPI 3.0 `nullable:
+ * true` comes to (see `normalize.ts`), or, where it has none, the definition
+ * its `$ref` names does.
+ */
+const takesNull = (
+  schema: OpenApiSchema,
+  definitions: Record<string, OpenApiSchema>,
+  depth = 0,
+): boolean => {
+  const { $ref, type } = schema;
+
+  if (type !== undefined) {
+    return type === "null" || (Array.isArray(type) && type.includes("null"));
+  }
+
+  const target =
+    depth < 8 && typeof $ref === "string" && $ref.startsWith("#/$defs/")
+      ? definitions[$ref.slice("#/$defs/".length)]
+      : undefined;
+
+  return target ? takesNull(target, definitions, depth + 1) : false;
 };
 
 /**

@@ -211,9 +211,14 @@ sent as `{}`. So does one that holds the names of its keys to a rule, with
 `propertyNames` set to `false` or to a schema that says anything, such as a
 `pattern`, on the body, its `$ref` or an `allOf` branch; `true` and `{}` admit
 every name. Flat, a name the rule admits beyond the named properties could not
-be sent, and with `false` a property was sent that the API refuses. A body with
-none of these and no `patternProperties`, that leaves `additionalProperties` and
-`unevaluatedProperties` out or sets them to `false`, is flattened as before.
+be sent, and with `false` a property was sent that the API refuses. So does a
+JSON body that may be `null`: `nullable: true` in OpenAPI 3.0,
+`type: ["object", "null"]` in 3.1, or a `$ref` to such a schema.
+`{ body: null }` sends JSON `null`, and leaving `body` out sends no body, which
+only an optional body allows; flat, nothing could tell the two apart. A body
+with none of these and no `patternProperties`, that leaves
+`additionalProperties` and `unevaluatedProperties` out or sets them to `false`,
+is flattened as before.
 
 A JSON body the operation marks `required` is sent as `{}` when no argument
 fills it: one whose properties are all optional, called with only a path
