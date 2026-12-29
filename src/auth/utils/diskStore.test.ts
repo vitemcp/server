@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -34,6 +35,9 @@ const renameFailures = vi.hoisted(() => ({
   codes: [] as string[],
 }));
 
+/** Codes the next reads fail with instead of reaching the real `fs/promises`. */
+const readFileFailures = vi.hoisted(() => ({ codes: [] as string[] }));
+
 vi.mock("fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("fs/promises")>();
 
@@ -48,6 +52,15 @@ vi.mock("fs/promises", async (importOriginal) => {
       }
 
       return actual.readdir(...args);
+    },
+    readFile: async (...args: Parameters<typeof actual.readFile>) => {
+      const code = readFileFailures.codes.shift();
+
+      if (code) {
+        throw Object.assign(new Error(`${code}: read`), { code });
+      }
+
+      return actual.readFile(...args);
     },
     rename: async (...args: Parameters<typeof actual.rename>) => {
       renameFailures.calls += 1;
@@ -72,6 +85,19 @@ const TEST_DIR = join(process.cwd(), ".test-disk-store");
 const entryName = (key: string) =>
   `sha256.${createHash("sha256").update(key).digest("hex")}.json`;
 
+/** A store in `TEST_DIR`, its warnings held back, both undone after the test. */
+const storeWithWarnings = () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const store = new DiskStore({ directory: TEST_DIR });
+
+  onTestFinished(() => {
+    warn.mockRestore();
+    store.destroy();
+  });
+
+  return { store, warn };
+};
+
 describe("DiskStore", () => {
   beforeAll(async () => {
     // Clean up any leftover test directory
@@ -86,6 +112,7 @@ describe("DiskStore", () => {
     readdirGate.blocked = null;
     readdirGate.count = 0;
     readdirGate.onCall = null;
+    readFileFailures.codes = [];
     renameFailures.calls = 0;
     renameFailures.codes = [];
   });
@@ -309,6 +336,47 @@ describe("DiskStore", () => {
 
     store.destroy();
   });
+
+  // A read that fails says nothing of the entry, which was deleted for it,
+  // and a live token or session with it (fastmcp#758).
+  it.each(["EACCES", "EBUSY", "EIO", "EMFILE"])(
+    "should keep an entry whose file fails to read with %s",
+    async (code) => {
+      const { store, warn } = storeWithWarnings();
+      await store.save("key", "value", 3600);
+      readFileFailures.codes.push(code);
+
+      await store.cleanup();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/keeping it/);
+      expect(await store.get("key")).toBe("value");
+    },
+  );
+
+  it("should say nothing of an entry deleted before cleanup reads it", async () => {
+    const { store, warn } = storeWithWarnings();
+    await store.save("key", "value", 3600);
+    readFileFailures.codes.push("ENOENT");
+
+    await store.cleanup();
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each(["{", "", "null"])(
+    "should delete a corrupted entry file containing %j",
+    async (content) => {
+      const { store, warn } = storeWithWarnings();
+      await store.save("key", "value", 3600);
+      await writeFile(join(TEST_DIR, "broken.json"), content);
+
+      await store.cleanup();
+
+      expect(await readdir(TEST_DIR)).toEqual([entryName("key")]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("should not start a second sweep while one is in flight", async () => {
     const store = new DiskStore({ directory: TEST_DIR });

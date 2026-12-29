@@ -348,21 +348,41 @@ export class DiskStore implements TokenStorage {
           continue;
         }
 
+        const filePath = join(this.directory, file);
+        let content: string;
+
         try {
-          const filePath = join(this.directory, file);
-          const content = await readFile(filePath, "utf-8");
+          content = await readFile(filePath, "utf-8");
+        } catch (error) {
+          // A read that fails says nothing of the entry: the process may be
+          // out of file descriptors, or another program may hold the file.
+          // Deleted for it, a live token or session went with it
+          // (fastmcp#758). It is kept for the next cleanup. ENOENT means it was
+          // taken or deleted since the directory was read.
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            console.warn(`Failed to read file ${file}, keeping it:`, error);
+          }
+
+          continue;
+        }
+
+        let expired: boolean;
+
+        try {
           const entry: StorageEntry = JSON.parse(content);
 
-          if (entry.expiresAt <= now) {
-            await rm(filePath);
-          }
+          expired = entry.expiresAt <= now;
         } catch (error) {
-          // If file is corrupted or can't be read, delete it
-          console.warn(`Failed to read/parse file ${file}, deleting:`, error);
+          // If the file is corrupted, delete it
+          console.warn(`Failed to parse file ${file}, deleting:`, error);
+          expired = true;
+        }
+
+        if (expired) {
           try {
-            await rm(join(this.directory, file));
+            await rm(filePath);
           } catch {
-            // Ignore deletion errors
+            // Ignore deletion errors: the next cleanup tries again
           }
         }
       }
