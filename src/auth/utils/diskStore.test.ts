@@ -275,6 +275,31 @@ describe("DiskStore", () => {
     },
   );
 
+  // JSON writes Infinity as null, which compares as 0, so the entry read back
+  // as long expired and was gone at once, where MemoryTokenStorage kept it
+  // (fastmcp#800).
+  it.each([Infinity, 1e308])(
+    "should keep an entry saved with a TTL of %s",
+    async (ttl) => {
+      const store = new DiskStore({ directory: TEST_DIR });
+
+      try {
+        await store.save("read", "value", ttl);
+        await store.save("taken", "value", ttl);
+        await store.save("swept", "value", ttl);
+
+        expect(await store.get("read")).toBe("value");
+        expect(await store.take("taken")).toBe("value");
+
+        await store.cleanup();
+
+        expect(await store.size()).toBe(2);
+      } finally {
+        store.destroy();
+      }
+    },
+  );
+
   // A sweep is housekeeping: an interval that held the event loop open would
   // stop a process that has nothing else to do from exiting.
   it("should not keep the process alive for its cleanup sweep", () => {

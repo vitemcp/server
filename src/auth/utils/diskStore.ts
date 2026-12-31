@@ -164,8 +164,13 @@ export class DiskStore implements TokenStorage {
     const filePath = this.getFilePath(key);
     // Only an absent lifetime is none: 0 is falsy, and an entry saved with it,
     // which is to say already expired, was kept for good.
-    const expiresAt =
+    const expiry =
       ttl === undefined ? Number.MAX_SAFE_INTEGER : Date.now() + ttl * 1000;
+    // An infinite one is none too, as `MemoryTokenStorage` takes it, and so is
+    // one too long to count, as 1e308 seconds is in milliseconds. JSON writes
+    // Infinity as `null`, which compares as 0, so the entry read back as long
+    // expired and was gone at once (fastmcp#800).
+    const expiresAt = expiry === Infinity ? Number.MAX_SAFE_INTEGER : expiry;
 
     const entry: StorageEntry = {
       expiresAt,

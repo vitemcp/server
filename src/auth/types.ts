@@ -536,7 +536,7 @@ export interface TokenStorage {
   get(key: string): Promise<null | unknown>;
   /**
    * Save a value that expires `ttl` seconds from now: never, when `ttl` is
-   * omitted, and at once, when it is 0 or less.
+   * omitted or infinite, and at once, when it is 0 or less.
    */
   save(key: string, value: unknown, ttl?: number): Promise<void>;
   /**
