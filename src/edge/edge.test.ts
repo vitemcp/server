@@ -376,6 +376,54 @@ describe("EdgeViteMCP", () => {
     expect(contents[0].text).toBe("resource contents");
   });
 
+  // As a `ViteMCP` resource's may, such as the files of a folder. The list was
+  // spread into a single content, with neither `text` nor `blob`, which a
+  // client refuses.
+  it("reads each entry of a list that load returns as a content of its own", async () => {
+    const server = makeServer();
+
+    server.addResource({
+      load: async () => [
+        { text: "First" },
+        {
+          mimeType: "text/markdown",
+          text: "# Second",
+          uri: "file:///logs/second.md",
+        },
+        { blob: "AAEC", uri: undefined },
+      ],
+      mimeType: "text/plain",
+      name: "Logs",
+      uri: "file:///logs",
+    });
+
+    const read = await call(server, "resources/read", { uri: "file:///logs" });
+
+    expect(read.result.contents).toEqual([
+      { mimeType: "text/plain", text: "First", uri: "file:///logs" },
+      {
+        mimeType: "text/markdown",
+        text: "# Second",
+        uri: "file:///logs/second.md",
+      },
+      { blob: "AAEC", mimeType: "text/plain", uri: "file:///logs" },
+    ]);
+  });
+
+  it("reads an empty list that load returns as no contents", async () => {
+    const server = makeServer();
+
+    server.addResource({
+      load: async () => [],
+      name: "Empty folder",
+      uri: "file:///empty",
+    });
+
+    const read = await call(server, "resources/read", { uri: "file:///empty" });
+
+    expect(read.result.contents).toEqual([]);
+  });
+
   it("should list and get prompts", async () => {
     const server = makeServer();
 

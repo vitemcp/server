@@ -44,6 +44,18 @@ export type EdgeContentBlock = {
 export type EdgeFetchHandler = (request: Request) => Promise<Response>;
 
 /**
+ * A content of a resource, as `load` returns it: `text`, or `blob` for binary
+ * data, base64-encoded. It is read under the URI that was asked for and with
+ * the resource's `mimeType`, unless it gives its own.
+ */
+export type EdgeLoadedResource = {
+  blob?: string;
+  mimeType?: string;
+  text?: string;
+  uri?: string;
+};
+
+/**
  * Logger interface for edge environments
  */
 export interface EdgeLogger {
@@ -69,9 +81,11 @@ export interface EdgePrompt {
  */
 export interface EdgeResource {
   description?: string;
-  load: () => Promise<
-    { blob?: string; mimeType?: string; text?: string } | string
-  >;
+  /**
+   * May return a list, as a `ViteMCP` resource's `load` may, such as the files
+   * of a folder: each entry is read as a content of its own.
+   */
+  load: () => Promise<EdgeLoadedResource | EdgeLoadedResource[] | string>;
   mimeType?: string;
   name: string;
   uri: string;
@@ -551,15 +565,18 @@ export class EdgeViteMCP {
         (async (uri: URL) => {
           try {
             const loaded = await resource.load();
-            const body = typeof loaded === "string" ? { text: loaded } : loaded;
+            const bodies: EdgeLoadedResource[] =
+              typeof loaded === "string"
+                ? [{ text: loaded }]
+                : Array.isArray(loaded)
+                  ? loaded
+                  : [loaded];
             return {
-              contents: [
-                {
-                  ...body,
-                  mimeType: body.mimeType ?? resource.mimeType,
-                  uri: uri.toString(),
-                },
-              ],
+              contents: bodies.map((body) => ({
+                ...body,
+                mimeType: body.mimeType ?? resource.mimeType,
+                uri: body.uri ?? uri.toString(),
+              })),
             };
           } catch (error) {
             throw toProtocolError(error);
