@@ -1121,12 +1121,19 @@ verification, the production checklist and troubleshooting.
 
 #### OAuth Discovery Endpoints
 
-ViteMCP also supports OAuth discovery endpoints for direct integration with OAuth providers. These comply with RFC 8414 (OAuth 2.0 Authorization Server Metadata) and RFC 9728 (OAuth 2.0 Protected Resource Metadata):
+ViteMCP also supports OAuth discovery endpoints for direct integration with OAuth providers. These comply with RFC 8414 (OAuth 2.0 Authorization Server Metadata) and RFC 9728 (OAuth 2.0 Protected Resource Metadata).
+
+Set `resource` to the full URL clients use to reach your MCP server. ViteMCP
+builds the `resource_metadata` URL in its 401 from it, which is where a client
+learns how to sign in. This example also uses it as the expected audience for
+access tokens.
 
 ```ts
 import { ViteMCP } from "@vitemcp/server";
 import buildGetJwks from "get-jwks";
 import fastJwt, { type DecodedJwt } from "fast-jwt";
+
+const resource = "https://mcp.example.com/mcp";
 
 const server = new ViteMCP({
   name: "My Server",
@@ -1141,18 +1148,17 @@ const server = new ViteMCP({
       responseTypesSupported: ["code"],
     },
     protectedResource: {
-      resource: "mcp://my-server",
+      resource,
       authorizationServers: ["https://auth.example.com"],
     },
   },
   authenticate: async (request) => {
     const authHeader = request.headers.get("authorization");
 
+    // Returning nothing answers 401 with the challenge that points the client
+    // at `resource_metadata`. A thrown Response is sent as it is, without it.
     if (!authHeader?.startsWith("Bearer ")) {
-      throw new Response(null, {
-        status: 401,
-        statusText: "Missing or invalid authorization header",
-      });
+      return undefined;
     }
 
     const token = authHeader.slice(7); // Remove 'Bearer ' prefix
@@ -1176,7 +1182,7 @@ const server = new ViteMCP({
         // A valid signature only shows who signed the token, so also check
         // that this issuer created it for this server.
         allowedIss: "https://auth.example.com",
-        allowedAud: "mcp://my-server",
+        allowedAud: resource,
         requiredClaims: ["aud", "iss", "exp"],
       });
 
@@ -1189,18 +1195,15 @@ const server = new ViteMCP({
         email: payload.email,
         // Include other claims as needed
       };
-    } catch (error) {
-      throw new Response(null, {
-        status: 401,
-        statusText: "Invalid OAuth token",
-      });
+    } catch {
+      return undefined;
     }
   },
 });
 ```
 
-If your MCP server is published below an issuer path, configure the HTTP
-stream base path as well:
+If you serve MCP at `/issuer1/mcp`, set `resource` above to
+`https://mcp.example.com/issuer1/mcp` and configure the HTTP stream base path:
 
 ```ts
 server.start({
