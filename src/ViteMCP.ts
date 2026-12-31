@@ -71,6 +71,12 @@ export interface Logger {
   warn: (...args: unknown[]) => void;
 }
 
+/** A tool, prompt, resource or resource template, as `canAccess` guards it. */
+type Guarded<T> = {
+  canAccess?: (auth: T | undefined) => boolean;
+  name: string;
+};
+
 export const MEDIA_FETCH_TIMEOUT_MS = 30000;
 
 export type MediaSource = { timeoutMs?: number } & (
@@ -775,6 +781,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
    * config getter builds its proxy on demand and refuses once destroyed.
    */
   #protectedResource: { resource?: unknown } | undefined;
+  /** The entries whose `canAccess` was reported: see `#admits`. */
+  #reportedCanAccess = new WeakSet<Guarded<T>>();
   #resources: Resource<T>[] = [];
   #resourceTemplates: ResourceTemplate<T>[] = [];
   /**
@@ -923,10 +931,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     // tool that embedded it. The caller's context brings the caller's access
     // along with its `auth`: otherwise a tool embedding a URI it was handed
     // could reach what `resources/read` refuses that same caller.
-    const visible = (entry: {
-      canAccess?: (auth: T | undefined) => boolean;
-    }): boolean =>
-      !context || !entry.canAccess || entry.canAccess(context.auth);
+    const visible = (entry: Guarded<T>, kind: string): boolean =>
+      !context || this.#admits(entry, kind, context.auth);
     // No `release()` for a context built here: one built outside a request has
     // no source signals to stop mirroring. A caller's context is the caller's
     // to release.
@@ -934,7 +940,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       context ?? this.#makeContext(undefined, undefined).context;
 
     const direct = this.#resources.find(
-      (resource) => resource.uri === uri && visible(resource),
+      (resource) => resource.uri === uri && visible(resource, "Resource"),
     );
 
     if (direct) {
@@ -955,7 +961,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     }
 
     for (const template of this.#resourceTemplates) {
-      if (!visible(template)) {
+      if (!visible(template, "Resource template")) {
         continue;
       }
 
@@ -1104,6 +1110,35 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
   }
 
   /**
+   * Whether `entry`'s `canAccess` lets `auth` see it.
+   *
+   * One that throws hides the entry, as a refusal would, and is reported the
+   * first time (fastmcp#798). Every request builds the whole server, so the
+   * throw failed every request, whatever it asked for, rather than hiding the
+   * one entry whose check could not be made.
+   */
+  #admits(entry: Guarded<T>, kind: string, auth: T | undefined): boolean {
+    if (!entry.canAccess) {
+      return true;
+    }
+
+    try {
+      return Boolean(entry.canAccess(auth));
+    } catch (error) {
+      if (!this.#reportedCanAccess.has(entry)) {
+        this.#reportedCanAccess.add(entry);
+        this.#logger.warn(
+          `[ViteMCP warning] ${kind} '${entry.name}' is hidden, since its canAccess threw: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+
+      return false;
+    }
+  }
+
+  /**
    * Runs the `authenticate` hook and decides whether the exchange may proceed,
    * returning either the store to run it under or the `Response` refusing it.
    *
@@ -1194,27 +1229,29 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       },
     );
 
-    const visible = <
-      P extends { canAccess?: (auth: T | undefined) => boolean },
-    >(
+    const visible = <P extends Guarded<T>>(
       all: readonly P[],
-    ): P[] => all.filter((entry) => !entry.canAccess || entry.canAccess(auth));
+      kind: string,
+    ): P[] => all.filter((entry) => this.#admits(entry, kind, auth));
 
     // A tool whose schemas cannot be converted is left out rather than allowed
     // to fail the request: every request builds the whole server, so one such
     // tool would otherwise take down every method, not just itself.
     const tools = (
       await Promise.all(
-        visible(this.#tools).map(async (tool) => {
+        visible(this.#tools, "Tool").map(async (tool) => {
           const schemas = await this.#sdkSchemasFor(tool);
 
           return schemas && { schemas, tool };
         }),
       )
     ).filter((entry) => entry !== undefined);
-    const resources = visible(this.#resources);
-    const resourceTemplates = visible(this.#resourceTemplates);
-    const prompts = visible(this.#prompts);
+    const resources = visible(this.#resources, "Resource");
+    const resourceTemplates = visible(
+      this.#resourceTemplates,
+      "Resource template",
+    );
+    const prompts = visible(this.#prompts, "Prompt");
 
     for (const { schemas, tool } of tools) {
       const outputSchema = schemas.outputSchema as StandardSchemaV1 | undefined;
@@ -1489,16 +1526,14 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
    * that URI, or a template matching it, that `canAccess` leaves visible.
    */
   #canRead(uri: string, auth: T | undefined): boolean {
-    const visible = (entry: { canAccess?: (auth: T | undefined) => boolean }) =>
-      !entry.canAccess || entry.canAccess(auth);
-
     return (
       this.#resources.some(
-        (resource) => resource.uri === uri && visible(resource),
+        (resource) =>
+          resource.uri === uri && this.#admits(resource, "Resource", auth),
       ) ||
       this.#resourceTemplates.some(
         (template) =>
-          visible(template) &&
+          this.#admits(template, "Resource template", auth) &&
           new UriTemplate(template.uriTemplate).match(uri) !== null,
       )
     );
