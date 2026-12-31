@@ -322,6 +322,7 @@ the server assigns the value — an `id`, a `created_at`. The flag counts on a
 definition the property references, directly, from an `allOf`, or from the one
 branch of an `anyOf` or `oneOf` beside `null`, as well as on the property
 itself. The property is still offered, and an output schema still requires it.
+That holds in a parameter's object as in a body's, written inline or referenced.
 
 ## Responses
 

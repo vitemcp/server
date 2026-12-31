@@ -473,7 +473,16 @@ const describeParameter = (
   input: unknown,
   normalizer: SchemaNormalizer,
 ): OpenApiSchema => {
-  const schema = normalizer.normalize(input);
+  // As the request sees it, as a body property is seen. A definition a `$ref`
+  // names already was, so a server-computed `subtotal` its object requires was
+  // left out of the requirement only when the object was a component: written
+  // inline, it was required, and a call could not be made without inventing
+  // it (fastmcp#804).
+  const schema = schemaFor(
+    normalizer.normalize(input),
+    "request",
+    normalizer.definitions,
+  ) as OpenApiSchema;
   const description = [
     parameter.deprecated ? "Deprecated." : undefined,
     parameter.description ?? (schema.description as string | undefined),

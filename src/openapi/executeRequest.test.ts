@@ -215,6 +215,70 @@ describe("building the request", () => {
     expect(calls.map((call) => call.body)).toEqual(['{"name":"Rex"}']);
   });
 
+  // Written inline, the object required `subtotal`, which the server computes,
+  // and a call could not be made without inventing one; through a `$ref` it
+  // already could (fastmcp#804).
+  it.each([
+    {
+      expected: "?line%5Bquantity%5D=2",
+      label: "a deepObject",
+      parameter: { explode: true, style: "deepObject" },
+    },
+    {
+      expected: "?line=%7B%22quantity%22%3A2%7D",
+      label: "JSON content",
+      parameter: {},
+    },
+  ])(
+    "sends $label query parameter without a required property its inline schema marks read-only",
+    async ({ expected, label, parameter }) => {
+      const line = {
+        properties: {
+          quantity: { type: "integer" },
+          subtotal: { readOnly: true, type: "number" },
+        },
+        required: ["quantity", "subtotal"],
+        type: "object",
+      };
+      const { calls, client } = await withRecordedCalls({
+        info: { title: "Quotes", version: "1.0.0" },
+        openapi: "3.0.3",
+        paths: {
+          "/quote": {
+            get: {
+              operationId: "quote",
+              parameters: [
+                {
+                  ...parameter,
+                  ...(label === "JSON content"
+                    ? { content: { "application/json": { schema: line } } }
+                    : { schema: line }),
+                  in: "query",
+                  name: "line",
+                  required: true,
+                },
+              ],
+            },
+          },
+        },
+        servers: [{ url: "https://api.example.test" }],
+      });
+
+      const sent = await client.callTool({
+        arguments: { line: { quantity: 2 } },
+        name: "quote",
+      });
+      const refused = await client.callTool({
+        arguments: { line: {} },
+        name: "quote",
+      });
+
+      expect(sent.isError).toBeFalsy();
+      expect(refused.isError).toBe(true);
+      expect(calls.map((call) => call.url.search)).toEqual([expected]);
+    },
+  );
+
   it("routes each argument to the location its parameter names", async () => {
     const { calls, client } = await withRecordedCalls(petstore);
 
