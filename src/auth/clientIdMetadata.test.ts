@@ -150,6 +150,10 @@ describe("Client ID Metadata Documents", () => {
         "[::ffff:10.0.0.1]",
         "[::127.0.0.1]",
         "[64:ff9b::10.0.0.1]",
+        "[::ffff:0:127.0.0.1]",
+        "[2002:a9fe:a9fe::1]",
+        "[2001:0:4136:e378:8000:63bf:5601:5601]",
+        "[64:ff9b:1::1]",
       ]) {
         // The message, not only the class: a fetch that was attempted and
         // failed is a `ClientIdMetadataError` too.
@@ -177,6 +181,19 @@ describe("Client ID Metadata Documents", () => {
         // IPv4-compatible, and the NAT64 prefix a gateway translates.
         ["::10.0.0.1", 6],
         ["64:ff9b::a00:1", 6],
+        // IPv4-translated, as SIIT writes it.
+        ["::ffff:0:127.0.0.1", 6],
+        ["::ffff:0:a9fe:a9fe", 6],
+        // 6to4, tunnelled to the IPv4 address after its prefix.
+        ["2002:a9fe:a9fe::1", 6],
+        ["2002:7f00:1::1", 6],
+        // Teredo, through a loopback server, or to the metadata service as
+        // the client, whose address is written with every bit inverted.
+        ["2001:0:7f00:1:8000:63bf:f7f7:f7f7", 6],
+        ["2001:0:4136:e378:8000:63bf:5601:5601", 6],
+        // NAT64 for local use, translated as the network sees fit.
+        ["64:ff9b:1::1", 6],
+        ["64:ff9b:1:808:808::", 6],
         // Not an address: refused rather than guessed at.
         ["not-an-address", 6],
       ];
@@ -188,6 +205,9 @@ describe("Client ID Metadata Documents", () => {
         ["::ffff:8.8.8.8", 6],
         ["::ffff:808:808", 6],
         ["64:ff9b::808:808", 6],
+        ["::ffff:0:8.8.8.8", 6],
+        ["2002:808:808::1", 6],
+        ["2001:0:4136:e378:8000:63bf:f7f7:f7f7", 6],
       ];
 
       for (const [address, family] of internal) {

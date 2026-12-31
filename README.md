@@ -1507,8 +1507,9 @@ a redirect.
 > unauthenticated caller chose** — a server-side request forgery surface. The
 > resolver defends it by refusing non-HTTPS URLs and bare origins, refusing
 > addresses that resolve into private, loopback, link-local or CGNAT ranges
-> (including `169.254.169.254`, the cloud instance-metadata endpoint), not
-> following redirects, and capping both response size and time.
+> (including `169.254.169.254`, the cloud instance-metadata endpoint), as well
+> as IPv6 addresses that reach one as IPv4-mapped, NAT64, 6to4 or Teredo ones
+> do, not following redirects, and capping both response size and time.
 >
 > The address check runs inside the connection's own DNS lookup, so a name that
 > resolves publicly during validation and internally at connect time — DNS

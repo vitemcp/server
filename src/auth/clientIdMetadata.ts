@@ -109,9 +109,14 @@ const ipv6Groups = (address: string): null | number[] => {
  */
 const IPV4_CARRYING_PREFIXES = [
   [0, 0, 0, 0, 0, 0xffff], // IPv4-mapped, ::ffff:0:0/96
+  [0, 0, 0, 0, 0xffff, 0], // IPv4-translated, ::ffff:0:0:0/96 (RFC 2765)
   [0, 0, 0, 0, 0, 0], // IPv4-compatible, ::/96 — which takes in :: and ::1
   [0x64, 0xff9b, 0, 0, 0, 0], // NAT64, 64:ff9b::/96
 ];
+
+/** The IPv4 address two 16-bit groups of an IPv6 address hold. */
+const ipv4Of = (high: number, low: number): string =>
+  `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
 
 const isBlockedIpv6 = (ip: string): boolean => {
   // Judged on its groups, not its spelling. Matching the text let through
@@ -129,16 +134,29 @@ const isBlockedIpv6 = (ip: string): boolean => {
       prefix.every((group, index) => groups[index] === group),
     )
   ) {
-    const [high, low] = groups.slice(6);
+    return isBlockedIpv4(ipv4Of(groups[6], groups[7]));
+  }
 
-    return isBlockedIpv4(
-      `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`,
+  const [first, second, third] = groups;
+
+  // 6to4 (2002::/16, RFC 3056) tunnels to the IPv4 address in the next 32
+  // bits. Teredo (2001::/32, RFC 4380) goes through the server whose IPv4
+  // address follows, to the client whose address ends it, every bit inverted.
+  if (first === 0x2002) {
+    return isBlockedIpv4(ipv4Of(groups[1], groups[2]));
+  }
+
+  if (first === 0x2001 && second === 0) {
+    return (
+      isBlockedIpv4(ipv4Of(groups[2], groups[3])) ||
+      isBlockedIpv4(ipv4Of(groups[6] ^ 0xffff, groups[7] ^ 0xffff))
     );
   }
 
-  const [first] = groups;
-
   return (
+    // NAT64 for local use, 64:ff9b:1::/48 (RFC 8215), which a network
+    // translates to IPv4 as it sees fit: none of it is public.
+    (first === 0x64 && second === 0xff9b && third === 1) ||
     (first & 0xfe00) === 0xfc00 || // unique local, fc00::/7
     (first & 0xffc0) === 0xfe80 || // link-local, fe80::/10
     (first & 0xff00) === 0xff00 // multicast, ff00::/8
