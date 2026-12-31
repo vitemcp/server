@@ -917,6 +917,7 @@ server.removeTool("export");
 - Adding a tool, resource template or prompt under a name that is already registered replaces it. A resource replaces the one with the same `uri` instead, so two resources can share a name.
 - The remove methods take names, resources included: `removeResource("file:///logs/app.log")` does nothing, and `removeResource("Application Logs")` removes that resource along with any other of the same name. Names that are not registered are ignored.
 - `hasTool(name)` tells you whether a tool is registered.
+- `addTools` types each tool's `execute` by that tool's own `parameters`, so tools that take different ones can share a batch. Written in place, the tools of a batch that declares an `outputSchema` must share their schemas; tools declared beforehand, typed as `Tool`, are each held to their own.
 
 Over HTTP, every add or remove call tells the clients listening through `subscriptions/listen` that the list changed — with the SDK, `client.listen({ toolsListChanged: true })`, or `promptsListChanged` and `resourcesListChanged`. A plural method sends one notification for the whole batch. A client connected over stdio is not told.
 

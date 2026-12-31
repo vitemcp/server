@@ -673,6 +673,23 @@ export type ToolParameters = StandardSchemaV1;
 
 export type ViteMCPAuth = Record<string, unknown> | undefined;
 
+/**
+ * The tool an entry of an array of tools is, by its own schemas. A union is
+ * taken a member at a time, so each kind of tool the array holds keeps its
+ * own rather than all sharing the first's.
+ */
+type BatchTool<T extends ViteMCPAuth, Item> = Item extends unknown
+  ? Tool<
+      T,
+      Item extends { parameters?: infer Params extends ToolParameters }
+        ? Params
+        : ToolParameters,
+      Item extends { outputSchema?: infer OutputParams extends ToolParameters }
+        ? OutputParams
+        : ToolParameters
+    >
+  : never;
+
 type Literal = boolean | null | number | string | undefined;
 
 /**
@@ -880,10 +897,37 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     this.#notifyListChanged("tools");
   }
 
+  /**
+   * Adds tools to the server. Each tool's `execute` takes what the tool's own
+   * `parameters` parse to, however the tools of a batch differ.
+   */
+  public addTools<const Params extends readonly unknown[]>(tools: {
+    [K in keyof Params]: {
+      outputSchema?: undefined;
+    } & Tool<T, Params[K] & ToolParameters>;
+  }): void;
+  // A batch that declares an `outputSchema` is held to it, as `addTool` holds
+  // a tool. TypeScript infers only one schema for each tool written in place,
+  // so here every tool shares the batch's schemas, or they are given
+  // explicitly...
   public addTools<
     Params extends ToolParameters,
     OutputParams extends ToolParameters = ToolParameters,
-  >(tools: Tool<T, Params, OutputParams>[]) {
+  >(tools: readonly Tool<T, Params, OutputParams>[]): void;
+  // ...unless the tools were declared beforehand, with their types settled:
+  // each is then held to its own schemas. One whose type could not be
+  // inferred, or that has a key no tool has, is refused.
+  public addTools<Items extends readonly unknown[]>(tools: {
+    [K in keyof Items]: unknown extends Items[K]
+      ? never
+      : [Exclude<keyof Items[K], keyof Tool<T>>] extends [never]
+        ? BatchTool<T, Items[K]> & Items[K]
+        : never;
+  }): void;
+  public addTools<
+    Params extends ToolParameters,
+    OutputParams extends ToolParameters = ToolParameters,
+  >(tools: readonly Tool<T, Params, OutputParams>[]) {
     // All checked before any is added: a batch that throws leaves the tools as
     // they were, rather than serving those ahead of the one it threw over.
     for (const tool of tools) {

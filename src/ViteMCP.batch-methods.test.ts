@@ -1,8 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+} from "vitest";
 import { z } from "zod";
 
 import { runWithTestServer, withoutEnvelope } from "./testHarness.js";
-import { ViteMCP } from "./ViteMCP.js";
+import { type Tool, ViteMCP, type ViteMCPAuth } from "./ViteMCP.js";
 
 // Suppress AbortError from MCP SDK during test cleanup
 const originalUnhandledRejection: Array<
@@ -100,6 +107,151 @@ describe("ViteMCP Batch Methods", () => {
   });
 
   describe("addTools", () => {
+    // Inferred from the first tool for all, the parameters of a batch whose
+    // tools take different ones left every other tool's callback typed by the
+    // first's schema, and failed to compile.
+    it("types each tool of a batch by its own parameters", async () => {
+      const server = createTestServer();
+
+      server.addTools([
+        {
+          execute: async (args) => {
+            expectTypeOf(args).toEqualTypeOf<{ query: string }>();
+            return args.query.toUpperCase();
+          },
+          name: "search",
+          parameters: z.object({ query: z.string() }),
+        },
+        {
+          execute: async (args) => {
+            expectTypeOf(args).toBeUnknown();
+            return "pong";
+          },
+          name: "ping",
+        },
+        {
+          execute: async (args) => {
+            expectTypeOf(args).toEqualTypeOf<{ count: number }>();
+            return String(args.count + 1);
+          },
+          name: "increment",
+          parameters: z.object({ count: z.string().transform(Number) }),
+        },
+      ]);
+
+      await runWithTestServer({
+        run: async ({ client }) => {
+          expect(
+            withoutEnvelope(
+              await client.callTool({
+                arguments: { query: "abc" },
+                name: "search",
+              }),
+            ),
+          ).toEqual({ content: [{ text: "ABC", type: "text" }] });
+          expect(
+            withoutEnvelope(await client.callTool({ name: "ping" })),
+          ).toEqual({ content: [{ text: "pong", type: "text" }] });
+          expect(
+            withoutEnvelope(
+              await client.callTool({
+                arguments: { count: "41" },
+                name: "increment",
+              }),
+            ),
+          ).toEqual({ content: [{ text: "42", type: "text" }] });
+        },
+        server,
+      });
+    });
+
+    it("takes tools declared beforehand, and parameters given explicitly", () => {
+      const server = createTestServer();
+      const search = {
+        execute: async ({ query }: { query: string }) => query,
+        name: "search",
+        parameters: z.object({ query: z.string() }),
+      };
+      const increment = {
+        execute: async ({ count }: { count: number }) => String(count + 1),
+        name: "increment",
+        parameters: z.object({ count: z.number() }),
+      };
+      const pair = [search, increment] as const;
+      const list = [...pair];
+
+      server.addTools(pair);
+      server.addTools(list);
+      server.addTools<typeof search.parameters>([search]);
+
+      for (const parameters of [search.parameters, increment.parameters]) {
+        server.addTools([
+          {
+            execute: async (args) =>
+              "query" in args ? args.query : String(args.count),
+            name: "either",
+            parameters,
+          },
+          search,
+        ]);
+      }
+
+      // @ts-expect-error -- a callback cannot take another tool's parameters
+      server.addTools([search, { ...increment, execute: search.execute }]);
+
+      expect(
+        ["search", "increment", "either"].every((name) => server.hasTool(name)),
+      ).toBe(true);
+    });
+
+    it("holds each tool to its own outputSchema", () => {
+      const server = createTestServer();
+      const sum: Tool<
+        ViteMCPAuth,
+        z.ZodObject<{ a: z.ZodNumber }>,
+        z.ZodObject<{ total: z.ZodNumber }>
+      > = {
+        execute: async ({ a }) => ({ total: a + 1 }),
+        name: "sum",
+        outputSchema: z.object({ total: z.number() }),
+        parameters: z.object({ a: z.number() }),
+      };
+      const label: Tool<
+        ViteMCPAuth,
+        z.ZodObject<{ id: z.ZodString }>,
+        z.ZodObject<{ label: z.ZodString }>
+      > = {
+        execute: async ({ id }) => ({ label: id }),
+        name: "label",
+        outputSchema: z.object({ label: z.string() }),
+        parameters: z.object({ id: z.string() }),
+      };
+      const answersATotal = {
+        execute: async () => ({ total: 1 }),
+        name: "mislabelled",
+        outputSchema: z.object({ label: z.string() }),
+      };
+      const both = [sum, label];
+
+      server.addTools([sum, label]);
+      server.addTools(both);
+
+      // @ts-expect-error -- answers what its own outputSchema refuses
+      server.addTools([sum, answersATotal]);
+
+      // @ts-expect-error -- as does one written in place
+      server.addTools([
+        {
+          execute: async (args) => ({ total: String(args.a) }),
+          name: "sum",
+          outputSchema: z.object({ total: z.number() }),
+          parameters: z.object({ a: z.number() }),
+        },
+      ]);
+
+      expect(server.hasTool("label")).toBe(true);
+    });
+
     it("should add multiple tools using addTool individually", async () => {
       const server = createTestServer();
 
@@ -115,7 +267,6 @@ describe("ViteMCP Batch Methods", () => {
         name: "tool2",
       };
 
-      // Add them individually to avoid type issues
       expect(() => {
         server.addTool(tool1);
         server.addTool(tool2);
