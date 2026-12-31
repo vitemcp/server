@@ -72,10 +72,14 @@ export class JWKSVerifier implements TokenVerifier {
 
   constructor(config: JWKSVerifierConfig) {
     this.config = {
-      cacheDuration: 3600000, // 1 hour
-      cooldownDuration: 30000, // 30 seconds
       ...config,
       audience: config.audience || "",
+      // After the spread, so a duration passed as `undefined`, as by a caller
+      // handing on a setting of its own it may not have, keeps the default.
+      // Spread over it, `undefined` reached jose, which then held keys for its
+      // own 10 minutes rather than an hour (fastmcp#808).
+      cacheDuration: config.cacheDuration ?? 3600000, // 1 hour
+      cooldownDuration: config.cooldownDuration ?? 30000, // 30 seconds
       issuer: config.issuer || "",
     };
   }
