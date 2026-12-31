@@ -1116,26 +1116,55 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
    * first time (fastmcp#798). Every request builds the whole server, so the
    * throw failed every request, whatever it asked for, rather than hiding the
    * one entry whose check could not be made.
+   *
+   * Only `true` admits. An `async` one, which the type does not allow, answers
+   * a promise, and taken for what it was, that showed the entry to every
+   * caller, whatever it would have resolved to. It hides the entry instead,
+   * and so does any other answer but a boolean, reported unless it is one a
+   * refusal would give, such as `undefined`.
    */
   #admits(entry: Guarded<T>, kind: string, auth: T | undefined): boolean {
     if (!entry.canAccess) {
       return true;
     }
 
+    let admitted: unknown;
+
     try {
-      return Boolean(entry.canAccess(auth));
+      admitted = entry.canAccess(auth);
     } catch (error) {
-      if (!this.#reportedCanAccess.has(entry)) {
-        this.#reportedCanAccess.add(entry);
-        this.#logger.warn(
-          `[ViteMCP warning] ${kind} '${entry.name}' is hidden, since its canAccess threw: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+      this.#reportCanAccess(
+        entry,
+        `${kind} '${entry.name}' is hidden, since its canAccess threw: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
 
       return false;
     }
+
+    if (typeof admitted === "boolean") {
+      return admitted;
+    }
+
+    const promised =
+      typeof (admitted as null | PromiseLike<unknown>)?.then === "function";
+
+    // Nothing awaits it, so a rejection would go unhandled.
+    if (promised) {
+      Promise.resolve(admitted).catch(() => {});
+    }
+
+    if (admitted) {
+      this.#reportCanAccess(
+        entry,
+        `${kind} '${entry.name}' is hidden, since its canAccess returned ${
+          promised ? "a promise" : "something other than a boolean"
+        }: canAccess must return true or false, synchronously`,
+      );
+    }
+
+    return false;
   }
 
   /**
@@ -1756,6 +1785,14 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
     if (kind === "tools") notifier.toolsChanged();
     if (kind === "prompts") notifier.promptsChanged();
     if (kind === "resources") notifier.resourcesChanged();
+  }
+
+  /** Warns of `entry`'s `canAccess`, the first time only. */
+  #reportCanAccess(entry: Guarded<T>, message: string): void {
+    if (!this.#reportedCanAccess.has(entry)) {
+      this.#reportedCanAccess.add(entry);
+      this.#logger.warn(`[ViteMCP warning] ${message}`);
+    }
   }
 
   /**
