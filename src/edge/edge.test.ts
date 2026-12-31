@@ -300,6 +300,58 @@ describe("EdgeViteMCP", () => {
     ]);
   });
 
+  // Passed on as it was, a block was answered as a success with no content,
+  // and what the tool returned never reached the client (fastmcp#799).
+  it.each([
+    { text: "Hello", type: "text" },
+    { data: "aGk=", mimeType: "image/png", type: "image" },
+    { name: "report", type: "resource_link", uri: "file:///report.pdf" },
+  ])("answers a single $type block a tool returns with it", async (block) => {
+    const server = makeServer();
+
+    server.addTool({
+      description: "Returns one block",
+      execute: async () => block,
+      name: "single",
+    });
+
+    const body = await call(server, "tools/call", {
+      arguments: {},
+      name: "single",
+    });
+
+    expect(body.result.isError).toBeUndefined();
+    expect(body.result.content).toEqual([block]);
+  });
+
+  // A plain object was answered as a success with no content, and a number
+  // failed the request.
+  it.each([{ temperature: 21 }, 21, undefined, null])(
+    "answers a tool result with no content, %j, with an error that says what to return",
+    async (result) => {
+      const server = makeServer();
+
+      server.addTool({
+        description: "Returns no content",
+        execute: async () => result as never,
+        name: "bare",
+      });
+
+      const body = await call(server, "tools/call", {
+        arguments: {},
+        name: "bare",
+      });
+
+      expect(body.result.isError).toBe(true);
+      expect(body.result.content).toEqual([
+        {
+          text: 'Tool "bare" returned no content: return a string, a content block, or an object with a `content` list.',
+          type: "text",
+        },
+      ]);
+    },
+  );
+
   it("should list and read resources", async () => {
     const server = makeServer();
 

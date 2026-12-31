@@ -25,6 +25,22 @@ import {
   valibotToJsonSchema,
 } from "../toSdkSchema.js";
 
+/**
+ * A content block, as a tool's result lists it: `text`, `image`, `audio`,
+ * `resource` or `resource_link`, with the fields of its kind.
+ */
+export type EdgeContentBlock = {
+  data?: string;
+  description?: string;
+  mimeType?: string;
+  name?: string;
+  resource?: { blob?: string; mimeType?: string; text?: string; uri: string };
+  text?: string;
+  title?: string;
+  type: string;
+  uri?: string;
+};
+
 export type EdgeFetchHandler = (request: Request) => Promise<Response>;
 
 /**
@@ -77,17 +93,13 @@ export interface EdgeTool<TParams = unknown> {
    */
   annotations?: ToolAnnotations;
   description: string;
-  execute: (params: TParams) => Promise<
-    | {
-        content: Array<{
-          data?: string;
-          mimeType?: string;
-          text?: string;
-          type: string;
-        }>;
-      }
-    | string
-  >;
+  /**
+   * May return a string, a single content block or a result with a `content`
+   * list, as a `ViteMCP` tool may.
+   */
+  execute: (
+    params: TParams,
+  ) => Promise<{ content: EdgeContentBlock[] } | EdgeContentBlock | string>;
   name: string;
   parameters?: StandardSchemaV1<TParams> | z.ZodType<TParams>;
 }
@@ -255,6 +267,45 @@ const laterMiddleware = (
       ({ handler, index }) =>
         index > c.req.routeIndex && registeredHandler(handler).length !== 1,
     );
+};
+
+/** The `type` of each kind of content block. */
+const CONTENT_TYPES = new Set([
+  "audio",
+  "image",
+  "resource",
+  "resource_link",
+  "text",
+]);
+
+/**
+ * What a tool returned, as the result MCP sends.
+ *
+ * A string or a single content block is wrapped in a `content` list, as
+ * `ViteMCP` wraps it. Passed on as it was, a block was answered as a success
+ * with no content, the SDK filling in an empty `content` list, and so was any
+ * other object, while a number failed the request: what the tool returned
+ * never reached the client (fastmcp#799). Anything else with no `content`
+ * list is the tool's error, saying what to return.
+ */
+const toolResult = (toolName: string, result: unknown): object => {
+  if (typeof result === "string") {
+    return { content: [{ text: result, type: "text" }] };
+  }
+
+  if (typeof result === "object" && result !== null) {
+    if (Array.isArray((result as { content?: unknown }).content)) {
+      return result;
+    }
+
+    if (CONTENT_TYPES.has((result as { type?: unknown }).type as string)) {
+      return { content: [result] };
+    }
+  }
+
+  throw new Error(
+    `Tool "${toolName}" returned no content: return a string, a content block, or an object with a \`content\` list.`,
+  );
 };
 
 /**
@@ -471,15 +522,11 @@ export class EdgeViteMCP {
     ).filter((entry) => entry !== undefined);
 
     for (const { schema, tool } of tools) {
-      const call = async (args: unknown) => {
-        const result = await tool.execute(args as never);
-        return serializableToolResult(
-          typeof result === "string"
-            ? { content: [{ text: result, type: "text" }] }
-            : result,
+      const call = async (args: unknown) =>
+        serializableToolResult(
+          toolResult(tool.name, await tool.execute(args as never)),
           tool.name,
         );
-      };
 
       server.registerTool(
         tool.name,
