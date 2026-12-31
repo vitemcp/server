@@ -364,7 +364,9 @@ on when the document is generated from the server's own types.
 Only object-typed responses get a schema. When any 2xx response is an array, a
 scalar or empty — a 204 — the tool declares none and returns text, since
 structured content could not carry that response. The same goes for any one of a
-response's JSON media types, and for one declared without a schema.
+response's JSON media types, and for one declared without a schema. A 204 or a
+205 counts as empty even where the document gives it a JSON schema, as one
+reusing the 200's does: neither can carry content.
 
 A `writeOnly` property is not required in an output schema, even where the
 schema's `required` lists it: OpenAPI applies that to the request only, and a

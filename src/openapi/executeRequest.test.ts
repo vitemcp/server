@@ -2837,6 +2837,34 @@ describe("reading the response", () => {
         { text: "204 No Content", type: "text" },
       ]);
     });
+
+    // Held to the schema, the empty answer to a write that had succeeded came
+    // back as the tool's error (fastmcp#805).
+    it.each([
+      [204, "No Content"],
+      [205, "Reset Content"],
+    ])(
+      "returns an empty %s as text even where the document gives it the 200's JSON schema",
+      async (status, statusText) => {
+        const { client } = await withRecordedCalls(
+          jobs({ "200": requiring("id"), [status]: requiring("id") }),
+          { outputSchema: true },
+          () => new Response(null, { status, statusText }),
+        );
+
+        const { tools } = await client.listTools();
+        const result = await client.callTool({
+          arguments: {},
+          name: "createJob",
+        });
+
+        expect(tools[0].outputSchema).toBeUndefined();
+        expect(result.isError).toBeFalsy();
+        expect(result.content).toEqual([
+          { text: `${status} ${statusText}`, type: "text" },
+        ]);
+      },
+    );
   });
 
   it("returns a response without the write-only properties its schema lists as required", async () => {

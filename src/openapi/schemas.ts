@@ -371,6 +371,15 @@ const buildOutputSchema = (
   const alternatives = new Map<string, OpenApiSchema>();
 
   for (const status of statuses) {
+    // A 204 or a 205 carries no content (RFC 9110 §15.3.5-6), whatever the
+    // document says it holds, as when it reuses the 200's definition. Held to
+    // that schema, the empty answer to a write that had succeeded came back as
+    // the tool's error, which invited the caller to make it again
+    // (fastmcp#805).
+    if (status === "204" || status === "205") {
+      return undefined;
+    }
+
     const content = route.responses[status]?.content ?? {};
     const contentTypes = Object.keys(content).filter(isJsonMediaType);
 
