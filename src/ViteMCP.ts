@@ -18,6 +18,8 @@ import {
   OAuthError,
   OAuthErrorCode,
   originValidationResponse,
+  ProtocolError,
+  ProtocolErrorCode,
   ResourceTemplate as SDKResourceTemplate,
   type ToolAnnotations as SDKToolAnnotations,
   type ServerEventBus,
@@ -52,6 +54,11 @@ import { createOAuthRouter, OAUTH_PROXY_MAX_BODY_SIZE } from "./auth/router.js";
 import { withoutTrailingSlash } from "./auth/utils/trailingSlash.js";
 import { cancelResponseBody } from "./cancelResponseBody.js";
 import { formatBytes } from "./formatBytes.js";
+import {
+  fullyMatches,
+  MatchedUriTemplate,
+  matchResourceTemplate,
+} from "./matchResourceTemplate.js";
 import { ownKeysOnly } from "./ownKeysOnly.js";
 import { serializableToolResult } from "./serializableToolResult.js";
 import { timerDelay } from "./timerDelay.js";
@@ -1004,6 +1011,8 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       };
     }
 
+    let incomplete: { missing: string; name: string } | undefined;
+
     for (const template of this.#resourceTemplates) {
       if (!visible(template, "Resource template")) {
         continue;
@@ -1014,14 +1023,21 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       // matcher that let `{id}` take a `/` had `docs://{id}` claim
       // `docs://x/history` from `docs://{id}/history`, and handed its loader a
       // path it never declared.
-      const params = new UriTemplate(template.uriTemplate).match(uri);
+      const found = matchResourceTemplate(template, uri);
 
-      if (!params) {
+      if (!found) {
+        continue;
+      }
+
+      // One that leaves out an argument it requires gives way to a later
+      // template that serves the URI.
+      if (found.missing) {
+        incomplete ??= { missing: found.missing, name: template.name };
         continue;
       }
 
       const loaded = await template.load(
-        params as Record<string, string>,
+        found.variables as Record<string, string>,
         loadContext(),
       );
       const first = Array.isArray(loaded) ? loaded[0] : loaded;
@@ -1038,6 +1054,13 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         mimeType: first.mimeType ?? template.mimeType,
         uri: first.uri ?? uri,
       };
+    }
+
+    if (incomplete) {
+      throw new UnexpectedStateError(
+        `Resource template '${incomplete.name}' requires argument '${incomplete.missing}'`,
+        { uri },
+      );
     }
 
     throw new UnexpectedStateError(`Resource not found: ${uri}`, { uri });
@@ -1432,7 +1455,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       );
     }
 
-    for (const template of resourceTemplates) {
+    for (const [index, template] of resourceTemplates.entries()) {
       // No prototype, because the SDK looks a variable's completer up here by
       // name: on a plain object, asking to complete a variable called
       // `constructor` or `toString` found `Object.prototype`'s, called it, and
@@ -1464,18 +1487,43 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
         }
       }
 
+      const later = resourceTemplates.slice(index + 1);
+
       server.registerResource(
         template.name,
-        new SDKResourceTemplate(template.uriTemplate, {
-          complete: complete as never,
-          list: undefined,
-        }),
+        new SDKResourceTemplate(
+          // A match that leaves out an argument the template requires, as a
+          // query expression lets a URI do, gives way to a later template
+          // that serves the URI. Without one, it takes the URI, to answer
+          // that the argument is missing.
+          new MatchedUriTemplate(template.uriTemplate, (uri) => {
+            const found = matchResourceTemplate(template, uri);
+
+            return found &&
+              (!found.missing || !later.some((next) => fullyMatches(next, uri)))
+              ? found.variables
+              : null;
+          }),
+          { complete: complete as never, list: undefined },
+        ),
         {
           cacheHint: template.cache,
           description: template.description,
           mimeType: template.mimeType,
         },
         (async (uri: URL, args: Record<string, string>, ctx: unknown) => {
+          const missing = matchResourceTemplate(
+            template,
+            uri.toString(),
+          )?.missing;
+
+          if (missing) {
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidParams,
+              `Resource template '${template.name}' requires argument '${missing}'`,
+            );
+          }
+
           const { context, release } = this.#makeContext(auth, ctx);
 
           try {
@@ -1607,7 +1655,7 @@ export class ViteMCP<T extends ViteMCPAuth = ViteMCPAuth> {
       this.#resourceTemplates.some(
         (template) =>
           this.#admits(template, "Resource template", auth) &&
-          new UriTemplate(template.uriTemplate).match(uri) !== null,
+          fullyMatches(template, uri),
       )
     );
   }

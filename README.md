@@ -614,6 +614,8 @@ server.addResourceTemplate({
 
 Like a plain resource's, `load` also receives the request's `context`, with `auth` on it, as its second argument (see [Resources](#resources)).
 
+A URI may leave out any variable of a query expression, and give the rest in any order, among other parameters: `pets://list?status=sold` reads `pets://list{?status,limit}` with `{ status: "sold" }`. A URI that leaves out one that `arguments` mark `required` is read by a later template that serves it, and without one, the read is refused with an error that names the argument.
+
 #### Resource template argument auto-completion
 
 Provide `complete` functions for resource template arguments to enable automatic completion:
