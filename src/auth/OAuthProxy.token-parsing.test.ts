@@ -175,6 +175,33 @@ describe("OAuthProxy - Token Response Parsing", () => {
       },
     );
 
+    // GitHub Enterprise Server and a `ghe.com` subdomain have the endpoint on a
+    // host of their own, and list the scopes they grant as github.com does.
+    it.each([
+      "https://github.example.com/login/oauth/access_token",
+      "https://octocorp.ghe.com/login/oauth/access_token",
+    ])(
+      "should split the comma-separated scopes of GitHub Enterprise at %s",
+      async (upstreamTokenEndpoint) => {
+        const proxy = new OAuthProxy({ ...baseConfig, upstreamTokenEndpoint });
+
+        const tokens = await (proxy as any).parseTokenResponse(
+          new Response(
+            JSON.stringify({
+              access_token: "gho_x",
+              scope: "read:user,user:email",
+              token_type: "bearer",
+            }),
+            { headers: { "Content-Type": "application/json" } },
+          ),
+        );
+
+        expect(tokens.scope).toBe("read:user user:email");
+
+        proxy.destroy();
+      },
+    );
+
     it("should keep a comma inside a scope from a provider other than GitHub", async () => {
       // RFC 6749 §3.3 allows one; only GitHub uses it as a separator.
       const proxy = new OAuthProxy(baseConfig);

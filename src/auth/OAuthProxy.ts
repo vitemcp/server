@@ -68,8 +68,14 @@ const DEFAULT_REDIRECT_PATH = "/oauth/callback";
  */
 const GENERATED_ID = /^[\w-]{43}$/;
 
-/** Where GitHub OAuth Apps exchange codes, as `GitHubProvider` configures. */
-const GITHUB_TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token";
+/**
+ * Whether `endpoint` is where GitHub OAuth Apps exchange codes: on github.com,
+ * as `GitHubProvider` configures, or on the host of a GitHub Enterprise Server
+ * or a `ghe.com` subdomain, which have it at the same path.
+ */
+const isGitHubTokenEndpoint = (endpoint: string): boolean =>
+  URL.canParse(endpoint) &&
+  new URL(endpoint).pathname === "/login/oauth/access_token";
 
 /** The most of an upstream's error text that is passed on to a client. */
 const MAX_RELAYED_ERROR_LENGTH = 512;
@@ -2155,15 +2161,17 @@ export class OAuthProxy {
         // GitHub lists the scopes it granted with commas, `read:user,user:email`,
         // which read as one scope that no check matched. RFC 6749 §3.3 separates
         // scopes with spaces and allows a comma inside one, so only GitHub's are
-        // split. Twitch sends them as an array, which failed every sign-in and
-        // refresh (fastmcp#769), and is joined.
+        // split: github.com's, and an Enterprise host's, which were read as one
+        // scope when github.com alone was known (fastmcp#832). Twitch sends them
+        // as an array, which failed every sign-in and refresh (fastmcp#769), and
+        // is joined.
         scope: z
           .union([
             z.string(),
             z.array(z.string()).transform((scopes) => scopes.join(" ")),
           ])
           .transform((scope) =>
-            this.config.upstreamTokenEndpoint === GITHUB_TOKEN_ENDPOINT
+            isGitHubTokenEndpoint(this.config.upstreamTokenEndpoint)
               ? scope.split(/[ ,]+/).filter(Boolean).join(" ")
               : scope,
           )
