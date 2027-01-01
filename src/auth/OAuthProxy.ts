@@ -974,7 +974,20 @@ export class OAuthProxy {
   /**
    * RFC 7591 Dynamic Client Registration
    */
-  async registerClient(request: DCRRequest): Promise<DCRResponse> {
+  async registerClient(sent: DCRRequest): Promise<DCRResponse> {
+    // RFC 7591 §2 has a client leave out metadata it has no value for, and a
+    // JSON body may send `null` for it instead, which is read the same way.
+    // Kept, it was echoed back, which the MCP SDK's client refuses, and stored
+    // as a registration that read back as no client at all once another
+    // instance, or this one after a restart, looked for it (fastmcp#831).
+    const request = (
+      sent && typeof sent === "object" && !Array.isArray(sent)
+        ? Object.fromEntries(
+            Object.entries(sent).filter(([, value]) => value !== null),
+          )
+        : sent
+    ) as DCRRequest;
+
     // Validate required fields
     if (!request.redirect_uris || request.redirect_uris.length === 0) {
       throw new OAuthProxyError(
