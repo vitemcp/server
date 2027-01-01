@@ -29,13 +29,57 @@ describe("matchResourceTemplate", () => {
     ).toEqual({ index: "docs", page: "2" });
   });
 
+  // The SDK's matcher read the fragment into the variable before it, and
+  // wanted the query (fastmcp#823).
+  it.each([
+    ["docs://x#intro", { id: "x", section: "intro" }],
+    ["docs://x?q=1#intro", { id: "x", q: "1", section: "intro" }],
+    ["docs://x?q=1", { id: "x", q: "1" }],
+    ["docs://x", { id: "x" }],
+    ["docs://x#", { id: "x", section: "" }],
+    ["docs://x#a,b", { id: "x", section: "a,b" }],
+    ["docs://x/y#intro", null],
+  ])("matches %s to docs://{id}{?q}{#section}", (uri, variables) => {
+    expect(match("docs://{id}{?q}{#section}", uri)).toEqual(variables);
+  });
+
+  it("matches a fragment expression with no query expression before it", () => {
+    expect(match("docs://{id}{#section}", "docs://x#intro")).toEqual({
+      id: "x",
+      section: "intro",
+    });
+    expect(match("docs://{id}{#section}", "docs://x")).toEqual({ id: "x" });
+  });
+
+  it("gives a fragment's values to its variables in order, the last taking the rest", () => {
+    expect(match("docs://{id}{#a,b}", "docs://x#frag")).toEqual({
+      a: "frag",
+      id: "x",
+    });
+    expect(match("docs://{id}{#a,b}", "docs://x#p,q,r")).toEqual({
+      a: "p",
+      b: "q,r",
+      id: "x",
+    });
+  });
+
+  it.each([
+    ["docs://x#public", { id: "x" }],
+    ["docs://x?q=1#public", { id: "x", q: "1" }],
+    ["docs://x", null],
+    ["docs://x#private", null],
+  ])("matches %s to docs://{id}{?q}#public", (uri, variables) => {
+    expect(match("docs://{id}{?q}#public", uri)).toEqual(variables);
+  });
+
   it.each([
     // A modifier, a query of the template's own, or an expression after the
     // query is matched by the SDK's rules, which want every variable.
     ["pets://list{?tags*}", "pets://list"],
     ["pets://list?kind=cat{&page}", "pets://list?kind=cat"],
     ["pets://list{?status}/all", "pets://list/all"],
-    // As is a URI with a fragment.
+    ["docs://{id}{#section:3}", "docs://x"],
+    // As is a URI with a fragment the template has no place for.
     ["pets://list{?status}", "pets://list#top"],
   ])("leaves %s to the SDK's rules for %s", (uriTemplate, uri) => {
     expect(match(uriTemplate, uri)).toBeNull();
@@ -64,5 +108,18 @@ describe("matchResourceTemplate", () => {
     expect(fullyMatches(template, "pets://other?status=sold&limit=5")).toBe(
       false,
     );
+  });
+
+  it("names a required fragment argument a URI leaves out", () => {
+    const template = {
+      arguments: [{ name: "section", required: true }],
+      uriTemplate: "docs://{id}{#section}",
+    };
+
+    expect(matchResourceTemplate(template, "docs://x")).toEqual({
+      missing: "section",
+      variables: { id: "x" },
+    });
+    expect(fullyMatches(template, "docs://x#intro")).toBe(true);
   });
 });

@@ -89,6 +89,36 @@ describe("a resource template with a query expression", () => {
   });
 });
 
+// The SDK's matcher read the fragment into the variable before it, and
+// wanted the query, so only a URI with both was read, and that one wrongly
+// (fastmcp#823).
+describe("a resource template with a fragment expression", () => {
+  it.each([
+    ["docs://x#frag", { f: "frag", id: "x" }],
+    ["docs://x?q=1#frag", { f: "frag", id: "x", q: "1" }],
+    ["docs://x?q=1", { id: "x", q: "1" }],
+    ["docs://x", { id: "x" }],
+  ])("reads %s", async (uri, args) => {
+    const server = new ViteMCP({ name: "Test", version: "1.0.0" });
+
+    server.addResourceTemplate({
+      arguments: [{ name: "id", required: true }, { name: "q" }, { name: "f" }],
+      load: async (loaded) => ({ text: JSON.stringify(loaded) }),
+      name: "Docs",
+      uriTemplate: "docs://{id}{?q}{#f}",
+    });
+
+    const client = await connect(server);
+
+    try {
+      expect(JSON.parse(await read(client, uri))).toEqual(args);
+      expect(JSON.parse((await server.embedded(uri)).text!)).toEqual(args);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe("a URI that leaves out an argument a template requires", () => {
   const petsByStatusServer = () => {
     const server = new ViteMCP({ name: "Test", version: "1.0.0" });
