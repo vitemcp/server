@@ -73,7 +73,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@standard-schema/spec": "^1.0.0",
     "execa": "^9.6.1",
-    "file-type": "^21.1.1",
+    "file-type": "^21.3.2",
     "hono": "^4.13.22",
     "undici": "^7.16.0",
     "xsschema": "^0.4.3",
