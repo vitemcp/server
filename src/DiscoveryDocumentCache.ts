@@ -1,6 +1,9 @@
 import { cancelResponseBody } from "./cancelResponseBody.js";
 import { timerDelay } from "./timerDelay.js";
 
+/** How long a fetch takes at most, unless the cache is told otherwise. */
+const DEFAULT_TIMEOUT_MS = 10_000;
+
 export class DiscoveryDocumentCache {
   public get size(): number {
     return this.#cache.size;
@@ -30,7 +33,11 @@ export class DiscoveryDocumentCache {
    * @param options.ttl - time-to-live in miliseconds
    */
   public constructor(options: { timeoutMs?: number; ttl?: number } = {}) {
-    this.#timeoutMs = options.timeoutMs ?? 10000; // default 10 seconds
+    // As a timer takes it, so that a timeout reports what it waited for
+    this.#timeoutMs = timerDelay(
+      options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      DEFAULT_TIMEOUT_MS,
+    );
     this.#ttl = options.ttl ?? 3600000; // default 1 hour
   }
 
@@ -130,7 +137,7 @@ export class DiscoveryDocumentCache {
     let data: unknown;
     try {
       const res = await fetch(url, {
-        signal: AbortSignal.timeout(timerDelay(this.#timeoutMs)),
+        signal: AbortSignal.timeout(this.#timeoutMs),
       });
 
       if (!res.ok) {

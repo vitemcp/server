@@ -186,3 +186,40 @@ describe("imageContent/audioContent with a timeoutMs past a timer's range", () =
     },
   );
 });
+
+// `AbortSignal.timeout()` throws for a negative delay and for `NaN`, so the
+// fetch failed with a `RangeError` about a `delay` before it was sent
+// (fastmcp#830). `NaN` means the default, and a negative one is due at once.
+describe("imageContent/audioContent with a negative or NaN timeoutMs", () => {
+  beforeEach(() => {
+    mediaFetchMock.mockReset();
+    mediaFetchMock.mockImplementation(
+      async (_input: unknown, init?: { signal?: AbortSignal }) => {
+        await delay(20);
+        init?.signal?.throwIfAborted();
+
+        return new Response(new Uint8Array(PNG_BUFFER));
+      },
+    );
+  });
+
+  it("fetches with the default timeout for a timeoutMs of NaN", async () => {
+    await expect(
+      imageContent({
+        timeoutMs: Number.NaN,
+        url: "https://media.example.com/pixel.png",
+      }),
+    ).resolves.toMatchObject({ mimeType: "image/png", type: "image" });
+  });
+
+  it("times out at once for a negative timeoutMs", async () => {
+    await expect(
+      imageContent({
+        timeoutMs: -1,
+        url: "https://media.example.com/pixel.png",
+      }),
+    ).rejects.toThrow(
+      "Failed to fetch image from URL (https://media.example.com/pixel.png): timed out after 0ms",
+    );
+  });
+});

@@ -10,9 +10,26 @@ test.each([
   { expected: 2 ** 31 - 1, ms: 2 ** 32 },
   { expected: 2 ** 31 - 1, ms: Infinity },
   { expected: 301, ms: (0.1 + 0.2) * 1000 },
+  { expected: 0, ms: -1 },
+  { expected: 0, ms: -0.5 },
+  { expected: 0, ms: -Infinity },
+  { expected: 0, ms: Number.NaN },
 ])("takes $ms ms as $expected ms", ({ expected, ms }) => {
   expect(timerDelay(ms)).toBe(expected);
 });
+
+test("takes NaN ms as the fallback it is given", () => {
+  expect(timerDelay(Number.NaN, 5000)).toBe(5000);
+  expect(timerDelay(1500, 5000)).toBe(1500);
+});
+
+// `AbortSignal.timeout()` throws for each of these as they are (fastmcp#830).
+test.each([-1, -0.5, -Infinity, Number.NaN])(
+  "gives AbortSignal.timeout() a delay it takes for %s ms",
+  (ms) => {
+    expect(() => AbortSignal.timeout(timerDelay(ms, 100))).not.toThrow();
+  },
+);
 
 // Left as they are, each of these fires a timer after 1 ms or has
 // `AbortSignal.timeout()` throw.

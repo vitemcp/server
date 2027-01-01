@@ -515,7 +515,8 @@ test("passes an AbortSignal to the discovery fetch", async () => {
 
 // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, and
 // `AbortSignal.timeout()` throws for `Infinity` or a fraction of a millisecond.
-test.each([Infinity, 2 ** 31, (0.1 + 0.2) * 1000])(
+// It throws for `NaN` too, which now means the default (fastmcp#830).
+test.each([Infinity, 2 ** 31, (0.1 + 0.2) * 1000, Number.NaN])(
   "fetches with a timeoutMs of %s",
   async (timeoutMs) => {
     const cache = new DiscoveryDocumentCache({ timeoutMs });
@@ -538,3 +539,24 @@ test.each([Infinity, 2 ** 31, (0.1 + 0.2) * 1000])(
     fetchSpy.mockRestore();
   },
 );
+
+// `AbortSignal.timeout()` throws for a negative delay, so the fetch failed
+// with a `RangeError` before it was sent (fastmcp#830). It is due at once.
+test("times out at once with a negative timeoutMs", async () => {
+  const cache = new DiscoveryDocumentCache({ timeoutMs: -1 });
+  const testUrl = "https://auth.example.com/.well-known/openid-configuration";
+  const fetchSpy = vi
+    .spyOn(global, "fetch")
+    .mockImplementation(async (_input, init) => {
+      await delay(20);
+      init?.signal?.throwIfAborted();
+
+      return Response.json({ issuer: "https://auth.example.com" });
+    });
+
+  await expect(cache.get(testUrl)).rejects.toThrow(
+    `Failed to fetch discovery document from ${testUrl}: timed out after 0ms`,
+  );
+
+  fetchSpy.mockRestore();
+});

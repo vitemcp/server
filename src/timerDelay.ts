@@ -14,9 +14,18 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
  * waits 25 days. Rounded up, a computed one such as `(0.1 + 0.2) * 1000` —
  * 300.00000000000006 — is taken rather than refused, and never fires before
  * it is due.
+ *
+ * `AbortSignal.timeout()` throws for a negative delay and for `NaN` as well,
+ * so a fetch given either failed before it was sent, with a `RangeError` about
+ * a `delay` its caller never named (fastmcp#830). A negative one is due at
+ * once, as a timer takes it. `NaN` says nothing of when, so it is `fallback`,
+ * the default of the option it was given for.
  */
-export const timerDelay = (ms: number): number =>
-  Math.min(Math.ceil(ms), MAX_TIMER_DELAY_MS);
+export const timerDelay = (ms: number, fallback = 0): number =>
+  Math.min(
+    Math.max(Math.ceil(Number.isNaN(ms) ? fallback : ms), 0),
+    MAX_TIMER_DELAY_MS,
+  );
 
 /**
  * A period for `setInterval`: `ms` as `timerDelay` takes it, or `fallback` for

@@ -162,7 +162,8 @@ describe("OAuthProxy - Upstream Request Timeout", () => {
 
   // Node fires a timer set past 2³¹ − 1 ms after 1 ms instead, and
   // `AbortSignal.timeout()` throws for `Infinity`, so every exchange failed.
-  it.each([Infinity, 2 ** 31])(
+  // It throws for `NaN` too, which now means the default (fastmcp#830).
+  it.each([Infinity, 2 ** 31, Number.NaN])(
     "exchanges the code with an upstreamRequestTimeoutMs of %s",
     async (upstreamRequestTimeoutMs) => {
       const proxy = new OAuthProxy({ ...baseConfig, upstreamRequestTimeoutMs });
@@ -188,4 +189,34 @@ describe("OAuthProxy - Upstream Request Timeout", () => {
       fetchSpy.mockRestore();
     },
   );
+
+  // `AbortSignal.timeout()` throws for a negative delay, so the exchange
+  // failed with a `RangeError` before it was sent (fastmcp#830).
+  it("times out at once with a negative upstreamRequestTimeoutMs", async () => {
+    const proxy = new OAuthProxy({
+      ...baseConfig,
+      upstreamRequestTimeoutMs: -1,
+    });
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (_input, init) => {
+        await delay(20);
+        init?.signal?.throwIfAborted();
+
+        return Response.json({
+          access_token: "upstream-access-token",
+          token_type: "Bearer",
+        });
+      });
+
+    await expect(
+      (proxy as any).exchangeUpstreamCode("auth-code", transaction),
+    ).rejects.toMatchObject({
+      code: "server_error",
+      description: "Upstream request timed out",
+    });
+
+    proxy.destroy();
+    fetchSpy.mockRestore();
+  });
 });

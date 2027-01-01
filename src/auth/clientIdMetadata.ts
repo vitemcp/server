@@ -503,7 +503,10 @@ export class ClientIdMetadataResolver {
     headers: Record<string, string | string[] | undefined>;
   }> {
     let response;
-    const timeoutMs = timerDelay(this.#options.fetchTimeoutMs);
+    const timeoutMs = timerDelay(
+      this.#options.fetchTimeoutMs,
+      DEFAULTS.fetchTimeoutMs,
+    );
 
     try {
       response = await request(url, {

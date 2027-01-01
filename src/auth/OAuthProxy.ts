@@ -1457,6 +1457,7 @@ export class OAuthProxy {
           timerDelay(
             this.config.upstreamRequestTimeoutMs ??
               DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
+            DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
           ),
         ),
       });

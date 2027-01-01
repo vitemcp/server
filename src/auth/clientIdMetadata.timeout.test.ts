@@ -40,7 +40,9 @@ vi.mock("undici", async (importOriginal) => {
 
 const CLIENT_ID = "https://client.example.com/metadata.json";
 
-test.each([Infinity, 2 ** 31])(
+// `AbortSignal.timeout()` throws for `NaN` too, which now means the default
+// (fastmcp#830).
+test.each([Infinity, 2 ** 31, Number.NaN])(
   "resolves a client with a fetchTimeoutMs of %s",
   async (fetchTimeoutMs) => {
     // A host that takes a moment to answer: a signal that fired early has
@@ -66,3 +68,27 @@ test.each([Infinity, 2 ** 31])(
     });
   },
 );
+
+// `AbortSignal.timeout()` throws for a negative delay, so the fetch failed with
+// a `RangeError` before it was sent (fastmcp#830). It is due at once.
+test("gives up at once with a negative fetchTimeoutMs", async () => {
+  agent
+    .current!.get("https://client.example.com")
+    .intercept({ path: "/metadata.json" })
+    .reply(
+      200,
+      {
+        client_id: CLIENT_ID,
+        client_name: "Test Client",
+        redirect_uris: ["https://client.example.com/callback"],
+      },
+      { headers: { "content-type": "application/json" } },
+    )
+    .delay(20);
+
+  const resolver = new ClientIdMetadataResolver({ fetchTimeoutMs: -1 });
+
+  await expect(resolver.resolve(CLIENT_ID)).rejects.toThrow(
+    /^Could not fetch client metadata: (?!.*delay)/,
+  );
+});

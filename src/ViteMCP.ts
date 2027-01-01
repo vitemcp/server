@@ -213,13 +213,19 @@ const readMedia = async (
 ): Promise<{ data: string; mimeType: string }> => {
   let rawData: Buffer;
   let declared: null | string = null;
+  // As a timer takes it, so that a timeout reports what it waited for
+  const timeoutMs =
+    "url" in source
+      ? timerDelay(
+          source.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS,
+          MEDIA_FETCH_TIMEOUT_MS,
+        )
+      : MEDIA_FETCH_TIMEOUT_MS;
 
   try {
     if ("url" in source) {
       const response = await fetch(source.url, {
-        signal: AbortSignal.timeout(
-          timerDelay(source.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS),
-        ),
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (!response.ok) {
@@ -243,7 +249,7 @@ const readMedia = async (
     if ("url" in source) {
       const reason =
         error instanceof Error && error.name === "TimeoutError"
-          ? `timed out after ${source.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS}ms`
+          ? `timed out after ${timeoutMs}ms`
           : error instanceof Error
             ? error.message
             : String(error);
