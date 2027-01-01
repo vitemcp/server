@@ -971,6 +971,63 @@ describe("building the request", () => {
 
       expect(calls[0].url.pathname).toBe("/v1/pets/7");
     });
+
+    // Taken whole, `..#get_shared_link` was no dot segment, though the URL
+    // resolved the `..` as one: `/files/{petId}#get_shared_link` requested
+    // `/v1/`, and `/items/{petId}?Action=Describe` `/v1/?Action=Describe`
+    // (fastmcp#838).
+    it.each([
+      "/files/{petId}#get_shared_link",
+      "/items/{petId}?Action=Describe",
+    ])(
+      "is refused before a query or fragment the document writes, in %s",
+      async (path) => {
+        const { calls, client } = await withRecordedCalls(specFor(path));
+
+        for (const petId of ["..", "."]) {
+          const result = await client.callTool({
+            arguments: { petId },
+            name: "getPet",
+          });
+
+          expect(result.isError).toBe(true);
+        }
+
+        expect(calls).toEqual([]);
+      },
+    );
+
+    // One the document writes let a value make one in any other segment too:
+    // `/pets/./{petId}` with `.` requested `/v1/pets/`, and `/pets/../{petId}`
+    // with `..` climbed out of `/v1` (fastmcp#838).
+    it.each([
+      { path: "/pets/./{petId}", petId: "." },
+      { path: "/pets/../{petId}", petId: ".." },
+      { path: "/pets/../{petId}", petId: "." },
+    ])(
+      "is refused in a segment other than the one $path writes it in, for $petId",
+      async ({ path, petId }) => {
+        const { calls, client } = await withRecordedCalls(specFor(path));
+
+        const result = await client.callTool({
+          arguments: { petId },
+          name: "getPet",
+        });
+
+        expect(result.isError).toBe(true);
+        expect(calls).toEqual([]);
+      },
+    );
+
+    it("is left alone when the document writes it itself before a fragment", async () => {
+      const { calls, client } = await withRecordedCalls(
+        specFor("/pets/{petId}/.#profile"),
+      );
+
+      await client.callTool({ arguments: { petId: "7" }, name: "getPet" });
+
+      expect(calls[0].url.pathname).toBe("/v1/pets/7/");
+    });
   });
 
   it("refuses a path placeholder the document declares no parameter for", async () => {

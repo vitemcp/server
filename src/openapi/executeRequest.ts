@@ -355,10 +355,15 @@ const buildPath = (route: HttpRoute, values: Map<string, string>): string => {
     path = path.replaceAll(`{${name}}`, () => value);
   }
 
-  const written = new Set(route.path.split("/").filter(isDotSegment));
-  const introduced = path
-    .split("/")
-    .find((segment) => isDotSegment(segment) && !written.has(segment));
+  // Position by position, and up to a query or fragment the document writes
+  // into the path, as Box's `/files/{file_id}#get_shared_link` does. Taken
+  // whole, `..#get_shared_link` was no dot segment, though the URL resolved
+  // the `..` as one, and a dot segment the document writes let a value make
+  // one in any other segment too (fastmcp#838).
+  const written = pathSegments(route.path);
+  const introduced = pathSegments(path).find(
+    (segment, index) => isDotSegment(segment) && segment !== written[index],
+  );
 
   if (introduced !== undefined) {
     throw new UserError(
@@ -531,6 +536,13 @@ const readResponse = async <T extends ViteMCPAuth>(
 /** `.` or `..`, or a `%2e` spelling of either, which a URL reads the same. */
 const isDotSegment = (segment: string): boolean =>
   /^(?:\.|%2e){1,2}$/i.test(segment);
+
+/**
+ * The segments of a path, up to the query or fragment it holds. A value's own
+ * `?` and `#` are percent-encoded, so only the document's start one.
+ */
+const pathSegments = (path: string): string[] =>
+  path.split(/[?#]/, 1)[0].split("/");
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
