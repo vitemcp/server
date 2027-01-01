@@ -532,7 +532,11 @@ export interface TokenStorage {
   cleanup(): Promise<void>;
   /** Delete a value */
   delete(key: string): Promise<void>;
-  /** Retrieve a value */
+  /**
+   * Retrieve a value, or `null` if the key is absent or expired. Reject when
+   * the storage cannot be read: the proxy answers `server_error` then, while
+   * `null` has it tell the client that its token is no longer valid.
+   */
   get(key: string): Promise<null | unknown>;
   /**
    * Save a value that expires `ttl` seconds from now: never, when `ttl` is
@@ -541,7 +545,8 @@ export interface TokenStorage {
   save(key: string, value: unknown, ttl?: number): Promise<void>;
   /**
    * Atomically retrieve a value and delete it, returning `null` if the key was
-   * absent. At most one caller may observe a given value.
+   * absent. At most one caller may observe a given value. As with `get`,
+   * reject when the storage cannot be read, and keep the value.
    *
    * Optional, but **required for correctness whenever concurrent requests can
    * reach the same record** — which includes a single process, since the check

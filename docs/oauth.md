@@ -846,7 +846,7 @@ class RedisTokenStorage implements TokenStorage {
 }
 ```
 
-Two requirements:
+Three requirements:
 
 - **Honour `ttl`.** Transactions and authorization codes are written with a TTL
   derived from their expiry. A backend that ignores it never reclaims them.
@@ -870,6 +870,14 @@ Two requirements:
   | SQL      | `DELETE FROM … WHERE key = $1 RETURNING value` |
 
   `MemoryTokenStorage` and `DiskStore` both implement it.
+
+- **Reject when the storage cannot be read.** `get` and `take` return `null` for
+  a key that is absent or expired, and the proxy then tells the client that its
+  code or token is no longer valid — on `invalid_grant`, a client discards its
+  refresh token. A store that is down, or an entry that exists but cannot be
+  read, should reject instead: the proxy answers `server_error`, and the token
+  still works when the client tries again. `DiskStore` does this, and its `take`
+  keeps the entry.
 
 A token request whose client authentication fails — unknown `client_id`, wrong
 or missing secret — is refused before the code is touched, so it cannot spend

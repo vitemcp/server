@@ -5,6 +5,7 @@
 
 import { createHash, randomUUID } from "crypto";
 import {
+  link,
   mkdir,
   readdir,
   readFile,
@@ -136,12 +137,25 @@ export class DiskStore implements TokenStorage {
   }
 
   /**
-   * Retrieve a value
+   * Retrieve a value. Rejects if the entry exists but cannot be read.
    */
   async get(key: string): Promise<null | unknown> {
     for (const filePath of this.getFilePaths(key)) {
+      let content: string;
+
       try {
-        const content = await readFile(filePath, "utf-8");
+        content = await retryWhileInUse(() => readFile(filePath, "utf-8"));
+      } catch (error) {
+        // Not stored under this name: try the next one
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          continue;
+        }
+
+        console.error(`Failed to read key ${key}:`, error);
+        throw unavailable(error);
+      }
+
+      try {
         const entry: StorageEntry = JSON.parse(content);
 
         // Check if expired. `force`, so that a concurrent cleanup() removing
@@ -154,10 +168,6 @@ export class DiskStore implements TokenStorage {
 
         return entry.value;
       } catch (error) {
-        // Not stored under this name: try the next one
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          continue;
-        }
         // File is corrupted
         console.error(`Failed to read key ${key}:`, error);
         return null;
@@ -207,7 +217,7 @@ export class DiskStore implements TokenStorage {
         encoding: "utf-8",
         mode: 0o600,
       });
-      await renameIntoPlace(tempPath, filePath);
+      await retryWhileInUse(() => rename(tempPath, filePath));
     } catch (error) {
       await rm(tempPath, { force: true });
       console.error(`Failed to save key ${key}:`, error);
@@ -254,6 +264,10 @@ export class DiskStore implements TokenStorage {
    * that had read it before the next one moved it was handed the value along
    * with that one (fastmcp#820). Moved rather than read in place, the entry is
    * gone for get() at once, and a value saved for the key meanwhile is kept.
+   *
+   * Rejects, and keeps the entry, if it exists but cannot be claimed, moved or
+   * read. Moved into its claim and then found unreadable, an entry was deleted
+   * with the claim, and a refresh token spent for good (fastmcp#837).
    */
   async take(key: string): Promise<null | unknown> {
     for (const filePath of this.getFilePaths(key)) {
@@ -261,8 +275,8 @@ export class DiskStore implements TokenStorage {
 
       try {
         // Checked first, so that a key with no entry here is not claimed
-        await stat(filePath);
-        await mkdir(claimPath, { mode: 0o700 });
+        await retryWhileInUse(() => stat(filePath));
+        await retryWhileInUse(() => mkdir(claimPath, { mode: 0o700 }));
       } catch (error) {
         const { code } = error as NodeJS.ErrnoException;
 
@@ -270,32 +284,49 @@ export class DiskStore implements TokenStorage {
           continue;
         }
 
-        // EEXIST: another caller is taking it
-        if (code !== "EEXIST") {
-          console.error(`Failed to take key ${key}:`, error);
+        // Another caller is taking it
+        if (code === "EEXIST") {
+          return null;
         }
 
-        return null;
+        console.error(`Failed to take key ${key}:`, error);
+        throw unavailable(error);
       }
 
       try {
         const claimedPath = join(claimPath, "entry");
 
-        await renameIntoPlace(filePath, claimedPath);
+        try {
+          await retryWhileInUse(() => rename(filePath, claimedPath));
+        } catch (error) {
+          // Taken by another caller between the check and the claim
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            continue;
+          }
 
-        const entry: StorageEntry = JSON.parse(
-          await readFile(claimedPath, "utf-8"),
-        );
-
-        return entry.expiresAt <= Date.now() ? null : entry.value;
-      } catch (error) {
-        // Taken by another caller between the check and the claim
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          continue;
+          console.error(`Failed to take key ${key}:`, error);
+          throw unavailable(error);
         }
 
-        console.error(`Failed to take key ${key}:`, error);
-        return null;
+        let content: string;
+
+        try {
+          content = await retryWhileInUse(() => readFile(claimedPath, "utf-8"));
+        } catch (error) {
+          console.error(`Failed to take key ${key}:`, error);
+          await putBack(claimedPath, filePath);
+          throw unavailable(error);
+        }
+
+        try {
+          const entry: StorageEntry = JSON.parse(content);
+
+          return entry.expiresAt <= Date.now() ? null : entry.value;
+        } catch (error) {
+          // File is corrupted
+          console.error(`Failed to take key ${key}:`, error);
+          return null;
+        }
       } finally {
         // cleanup() removes a claim that cannot be removed now
         await rm(claimPath, { force: true, recursive: true }).catch(() => {});
@@ -436,38 +467,63 @@ export class DiskStore implements TokenStorage {
   }
 }
 
-/** What a Windows rename fails with while another handle has the file open. */
-const TRANSIENT_RENAME_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
+/**
+ * The error for an entry that exists but cannot be read now. Reported as
+ * missing, it told a client that its token was no longer valid. A client may
+ * be shown the message, so it names neither the key nor the path.
+ */
+const unavailable = (cause: unknown): Error =>
+  new Error("Token storage is temporarily unavailable", { cause });
 
 /**
- * rename(), tried again while Windows refuses it for a moment.
- *
- * Windows can refuse to replace a file another handle has open, which POSIX
- * never does: a get() or cleanup() reading the entry at that instant failed
- * the save with EPERM, EACCES or EBUSY. The reader lets go within
- * milliseconds, so the same rename is tried five more times, over 310ms. The
- * entry is never removed to make room, since that would hand a concurrent
- * get() the missing key the rename is there to prevent. Any other error fails
- * at once, as does any error on another platform.
- *
- * take() moves an entry into its claim with it as well, so that a reader's
- * moment does not fail a code's redemption.
+ * Puts back an entry take() has moved into its claim but cannot read. link()
+ * fails if a save() has stored a newer entry meanwhile, which is then kept.
+ * rename() would replace it, so it is used only where link() fails otherwise,
+ * as on a filesystem without hard links.
  */
-const renameIntoPlace = async (
-  source: string,
-  destination: string,
-): Promise<void> => {
+const putBack = async (claimedPath: string, filePath: string) => {
+  try {
+    await link(claimedPath, filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      return;
+    }
+
+    await rename(claimedPath, filePath).catch((renameError: unknown) => {
+      console.error(`Failed to put back file ${filePath}:`, renameError);
+    });
+  }
+};
+
+/** What Windows fails an operation with while another handle has the file open. */
+const TRANSIENT_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
+
+/**
+ * An operation on an entry, tried again while Windows refuses it for a moment.
+ *
+ * Windows can refuse to replace, move or read a file another handle has open,
+ * which POSIX never does: a get() or cleanup() reading the entry at that
+ * instant failed a save with EPERM, EACCES or EBUSY, and a save replacing it
+ * failed a read. The other handle lets go within milliseconds, so the same
+ * operation is tried five more times, over 310ms. The entry is never removed
+ * to make room, since that would hand a concurrent get() the missing key the
+ * rename is there to prevent. Any other error fails at once, as does any error
+ * on another platform.
+ *
+ * take() claims, moves and reads an entry with it as well, so that another
+ * handle's moment does not fail a code's redemption.
+ */
+const retryWhileInUse = async <T>(operation: () => Promise<T>): Promise<T> => {
   for (let attempt = 0; ; attempt++) {
     try {
-      await rename(source, destination);
-      return;
+      return await operation();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
 
       if (
         process.platform !== "win32" ||
         attempt >= 5 ||
-        !TRANSIENT_RENAME_CODES.has(code)
+        !TRANSIENT_CODES.has(code)
       ) {
         throw error;
       }
