@@ -43,6 +43,18 @@ export interface DiskStoreOptions {
 /** The file name length limit of common filesystems. */
 const MAX_FILE_NAME_BYTES = 255;
 
+/**
+ * Suffix of the directory with which take() claims an entry. It follows the
+ * extension, so cleanup() and size() do not count a claim as an entry.
+ */
+const CLAIM_SUFFIX = ".claim";
+
+/**
+ * How long a claim may stand before cleanup() takes it for one that a process
+ * left behind when it died holding it.
+ */
+const STALE_CLAIM_MS = 60_000;
+
 interface StorageEntry {
   expiresAt: number;
   value: unknown;
@@ -229,47 +241,68 @@ export class DiskStore implements TokenStorage {
   /**
    * Atomically retrieve a value and delete it.
    *
-   * rename() is atomic on POSIX filesystems, so when several processes race
-   * for the same key exactly one rename succeeds and the losers see ENOENT.
-   * That is what makes single-use authorization codes safe when more than one
-   * process shares the directory.
+   * A caller claims an entry by creating the directory `<entry>.claim`, which
+   * mkdir() does for exactly one of the callers racing for it, in this process
+   * or another, on every platform. Only that caller moves the entry into its
+   * claim, reads it there and removes them both. That is what makes
+   * single-use authorization codes safe when more than one process shares the
+   * directory.
+   *
+   * The rename alone was the claim, which POSIX grants to one caller. Windows
+   * opens the file and moves it afterwards, so several renames of one entry
+   * succeeded, each moving it on from where the last had put it, and a caller
+   * that had read it before the next one moved it was handed the value along
+   * with that one (fastmcp#820). Moved rather than read in place, the entry is
+   * gone for get() at once, and a value saved for the key meanwhile is kept.
    */
   async take(key: string): Promise<null | unknown> {
-    let claimPath: string | undefined;
-
     for (const filePath of this.getFilePaths(key)) {
-      // Keep the configured extension on the claim file so that if the
-      // process dies between the rename and the unlink, cleanup() still reaps
-      // it once the entry expires rather than leaving it on disk forever.
-      const candidate = `${filePath}.${randomUUID()}.claim${this.fileExtension}`;
+      const claimPath = `${filePath}${CLAIM_SUFFIX}`;
 
       try {
-        await rename(filePath, candidate);
-        claimPath = candidate;
-        break;
+        // Checked first, so that a key with no entry here is not claimed
+        await stat(filePath);
+        await mkdir(claimPath, { mode: 0o700 });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-          console.error(`Failed to take key ${key}:`, error);
-          return null;
+        const { code } = error as NodeJS.ErrnoException;
+
+        if (code === "ENOENT") {
+          continue;
         }
+
+        // EEXIST: another caller is taking it
+        if (code !== "EEXIST") {
+          console.error(`Failed to take key ${key}:`, error);
+        }
+
+        return null;
+      }
+
+      try {
+        const claimedPath = join(claimPath, "entry");
+
+        await renameIntoPlace(filePath, claimedPath);
+
+        const entry: StorageEntry = JSON.parse(
+          await readFile(claimedPath, "utf-8"),
+        );
+
+        return entry.expiresAt <= Date.now() ? null : entry.value;
+      } catch (error) {
+        // Taken by another caller between the check and the claim
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          continue;
+        }
+
+        console.error(`Failed to take key ${key}:`, error);
+        return null;
+      } finally {
+        // cleanup() removes a claim that cannot be removed now
+        await rm(claimPath, { force: true, recursive: true }).catch(() => {});
       }
     }
 
-    if (claimPath === undefined) {
-      return null;
-    }
-
-    try {
-      const content = await readFile(claimPath, "utf-8");
-      const entry: StorageEntry = JSON.parse(content);
-
-      return entry.expiresAt <= Date.now() ? null : entry.value;
-    } catch (error) {
-      console.error(`Failed to read key ${key}:`, error);
-      return null;
-    } finally {
-      await rm(claimPath, { force: true });
-    }
+    return null;
   }
 
   /**
@@ -349,11 +382,17 @@ export class DiskStore implements TokenStorage {
       const now = Date.now();
 
       for (const file of files) {
+        const filePath = join(this.directory, file);
+
+        if (file.endsWith(`${this.fileExtension}${CLAIM_SUFFIX}`)) {
+          await removeStaleClaim(filePath, now);
+          continue;
+        }
+
         if (!file.endsWith(this.fileExtension)) {
           continue;
         }
 
-        const filePath = join(this.directory, file);
         let content: string;
 
         try {
@@ -410,6 +449,9 @@ const TRANSIENT_RENAME_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
  * entry is never removed to make room, since that would hand a concurrent
  * get() the missing key the rename is there to prevent. Any other error fails
  * at once, as does any error on another platform.
+ *
+ * take() moves an entry into its claim with it as well, so that a reader's
+ * moment does not fail a code's redemption.
  */
 const renameIntoPlace = async (
   source: string,
@@ -432,5 +474,25 @@ const renameIntoPlace = async (
 
       await delay(10 * 2 ** attempt);
     }
+  }
+};
+
+/**
+ * Removes a claim that has stood too long to be a take() still at work, along
+ * with the entry it may hold: the process that made it died holding it, and
+ * left in place, it kept every later take() of the key away.
+ */
+const removeStaleClaim = async (
+  claimPath: string,
+  now: number,
+): Promise<void> => {
+  try {
+    const { mtimeMs } = await stat(claimPath);
+
+    if (now - mtimeMs > STALE_CLAIM_MS) {
+      await rm(claimPath, { force: true, recursive: true });
+    }
+  } catch {
+    // Gone already, or not removable now: the next cleanup tries again
   }
 };

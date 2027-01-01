@@ -764,11 +764,12 @@ const authProxy = new OAuthProxy({
 ```
 
 `DiskStore` cleans up expired entries on its own interval, names each entry
-after a SHA-256 digest of its key, and both writes and claims entries with an
-atomic `rename()` — so several processes sharing one directory are safe. The
-digest keeps a key from escaping the directory, sharing a file with another key,
-or showing in a directory listing. It is host-local, not a network-distributed
-store.
+after a SHA-256 digest of its key, writes entries with an atomic `rename()`, and
+claims one for `take()` by creating a directory beside it, which only one caller
+can do — so several processes sharing one directory are safe, on Windows too.
+The digest keeps a key from escaping the directory, sharing a file with another
+key, or showing in a directory listing. It is host-local, not a
+network-distributed store.
 
 It creates the directory `0700` and each entry `0600`, keeping codes and tokens
 off-limits to other users on the host. The directory's mode is applied when it

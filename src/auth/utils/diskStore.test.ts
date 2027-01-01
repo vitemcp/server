@@ -1,5 +1,13 @@
 import { createHash } from "crypto";
-import { chmod, mkdir, readdir, rm, stat, writeFile } from "fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "fs/promises";
 import { join } from "path";
 import { setTimeout as delay } from "timers/promises";
 import {
@@ -38,6 +46,19 @@ const renameFailures = vi.hoisted(() => ({
 /** Codes the next reads fail with instead of reaching the real `fs/promises`. */
 const readFileFailures = vi.hoisted(() => ({ codes: [] as string[] }));
 
+/**
+ * Stands in for every rename while set, so that one can behave as on Windows,
+ * which opens the file first and moves it afterwards.
+ */
+const renameStandIn = vi.hoisted(() => ({
+  move: null as ((source: string, destination: string) => Promise<void>) | null,
+}));
+
+/** Runs once after the next read, before the content is handed back. */
+const afterRead = vi.hoisted(() => ({
+  once: null as (() => Promise<void>) | null,
+}));
+
 vi.mock("fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("fs/promises")>();
 
@@ -60,7 +81,13 @@ vi.mock("fs/promises", async (importOriginal) => {
         throw Object.assign(new Error(`${code}: read`), { code });
       }
 
-      return actual.readFile(...args);
+      const content = await actual.readFile(...args);
+      const hook = afterRead.once;
+
+      afterRead.once = null;
+      await hook?.();
+
+      return content;
     },
     rename: async (...args: Parameters<typeof actual.rename>) => {
       renameFailures.calls += 1;
@@ -69,6 +96,10 @@ vi.mock("fs/promises", async (importOriginal) => {
 
       if (code) {
         throw Object.assign(new Error(`${code}: rename`), { code });
+      }
+
+      if (renameStandIn.move) {
+        return renameStandIn.move(String(args[0]), String(args[1]));
       }
 
       return actual.rename(...args);
@@ -112,9 +143,11 @@ describe("DiskStore", () => {
     readdirGate.blocked = null;
     readdirGate.count = 0;
     readdirGate.onCall = null;
+    afterRead.once = null;
     readFileFailures.codes = [];
     renameFailures.calls = 0;
     renameFailures.codes = [];
+    renameStandIn.move = null;
   });
 
   afterEach(async () => {
@@ -783,7 +816,7 @@ describe("DiskStore", () => {
     });
 
     it("should hand the value to exactly one of several concurrent callers", async () => {
-      // The rename() claim is what makes single-use safe when several
+      // The exclusive claim is what makes single-use safe when several
       // processes share the directory.
       const store = new DiskStore({ directory: TEST_DIR });
       await store.save("contended-key", "value");
@@ -795,6 +828,142 @@ describe("DiskStore", () => {
       ]);
 
       expect(results.filter((result) => result !== null)).toEqual(["value"]);
+
+      store.destroy();
+    });
+
+    // Windows opens the file, then moves it, so a rename of an entry that
+    // another caller has just moved away succeeds as well, moving it on from
+    // there. Claimed by that rename, the value went to both callers when the
+    // first had read it before the second moved it (fastmcp#820).
+    it("should hand the value to one caller when two renames of its entry succeed", async () => {
+      const store = new DiskStore({ directory: TEST_DIR });
+      await store.save("contended-key", "value");
+
+      const { rename } =
+        await vi.importActual<typeof import("fs/promises")>("fs/promises");
+      let movedTo: string | undefined;
+      let moveOn: (() => Promise<void>) | undefined;
+      let read = false;
+
+      renameStandIn.move = async (source, destination) => {
+        if (movedTo === undefined || read) {
+          movedTo ??= destination;
+          return rename(source, destination);
+        }
+
+        // Opened before the first rename moved the entry, this one moves it
+        // on from there once the first caller has read it.
+        const from = movedTo;
+
+        await new Promise<void>((resolve, reject) => {
+          moveOn = () => rename(from, destination).then(resolve, reject);
+        });
+      };
+      afterRead.once = async () => {
+        read = true;
+        await moveOn?.();
+      };
+
+      const results = await Promise.all([
+        store.take("contended-key"),
+        store.take("contended-key"),
+      ]);
+
+      expect(results.filter((result) => result !== null)).toEqual(["value"]);
+
+      store.destroy();
+    });
+
+    // Moved into its claim before it is read, an entry is gone for get() as
+    // soon as it is claimed, and a value saved for the key meanwhile is left
+    // for the next caller rather than deleted with the one taken.
+    it("should treat the key as taken from the moment it is claimed", async () => {
+      const store = new DiskStore({ directory: TEST_DIR });
+      await store.save("key", "first");
+      let during: unknown;
+
+      afterRead.once = async () => {
+        during = await store.get("key");
+        await store.save("key", "second");
+      };
+
+      expect(await store.take("key")).toBe("first");
+      expect(during).toBeNull();
+      expect(await store.take("key")).toBe("second");
+
+      store.destroy();
+    });
+
+    it("should leave an entry to the caller that has claimed it", async () => {
+      const store = new DiskStore({ directory: TEST_DIR });
+      await store.save("claimed-key", "value");
+      const claim = join(TEST_DIR, `${entryName("claimed-key")}.claim`);
+      await mkdir(claim);
+
+      expect(await store.take("claimed-key")).toBeNull();
+      expect(await store.get("claimed-key")).toBe("value");
+
+      await rm(claim, { recursive: true });
+      expect(await store.take("claimed-key")).toBe("value");
+
+      store.destroy();
+    });
+
+    it("should let cleanup() remove only claims left behind, with what they hold", async () => {
+      const store = new DiskStore({ directory: TEST_DIR });
+      await store.save("abandoned-key", "value");
+      await store.save("busy-key", "value");
+      // Left before the entry was moved in, left after, and still at work.
+      const before = join(TEST_DIR, `${entryName("abandoned-key")}.claim`);
+      const after = join(TEST_DIR, `${entryName("spent-key")}.claim`);
+      const busy = join(TEST_DIR, `${entryName("busy-key")}.claim`);
+      await mkdir(before);
+      await mkdir(after);
+      await writeFile(
+        join(after, "entry"),
+        JSON.stringify({ expiresAt: Number.MAX_SAFE_INTEGER, value: "spent" }),
+      );
+      await mkdir(busy);
+      const twoMinutesAgo = new Date(Date.now() - 120_000);
+      await utimes(before, twoMinutesAgo, twoMinutesAgo);
+      await utimes(after, twoMinutesAgo, twoMinutesAgo);
+
+      await store.cleanup();
+
+      expect((await readdir(TEST_DIR)).sort()).toEqual(
+        [
+          entryName("abandoned-key"),
+          entryName("busy-key"),
+          `${entryName("busy-key")}.claim`,
+        ].sort(),
+      );
+      expect(await store.take("abandoned-key")).toBe("value");
+      expect(await store.take("busy-key")).toBeNull();
+
+      store.destroy();
+    });
+
+    it("should claim the entry once Windows lets go of it", async () => {
+      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+
+      Object.defineProperty(process, "platform", {
+        ...platform,
+        value: "win32",
+      });
+      onTestFinished(() => {
+        Object.defineProperty(process, "platform", platform);
+      });
+
+      const store = new DiskStore({ directory: TEST_DIR });
+      await store.save("key", "value");
+
+      renameFailures.calls = 0;
+      renameFailures.codes = ["EPERM", "EBUSY"];
+
+      expect(await store.take("key")).toBe("value");
+      expect(renameFailures.calls).toBe(3);
+      expect(await readdir(TEST_DIR)).toEqual([]);
 
       store.destroy();
     });
