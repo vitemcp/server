@@ -180,10 +180,11 @@ rather than the tool taking both, each required.
 
 A request body defined by `$ref`, or composed with `allOf`, is followed and
 flattened too, along with any properties and requirements it declares beside
-them. A body with no properties to flatten — an array, a scalar, or a dictionary
-that only declares `additionalProperties` — becomes a single `body` argument
-instead. So does one that offers alternatives with `anyOf` or `oneOf`, at the
-top level or in an `allOf` branch: a flat argument list cannot say which
+them. A key it requires but gives no schema becomes an argument that takes any
+value. A body with no properties to flatten — an array, a scalar, or a
+dictionary that only declares `additionalProperties` — becomes a single `body`
+argument instead. So does one that offers alternatives with `anyOf` or `oneOf`,
+at the top level or in an `allOf` branch: a flat argument list cannot say which
 combination of them a call has to meet, so the whole body is one argument,
 validated against its entire schema.
 

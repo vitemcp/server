@@ -301,6 +301,16 @@ const describeBody = (
       });
     }
 
+    // JSON Schema lets an object require a key it gives no schema, which then
+    // takes any value. Made no argument, it was refused as a key the tool does
+    // not take, so a body the API requires it in could not be sent at all
+    // (fastmcp#828).
+    for (const name of object.required) {
+      if (!Object.hasOwn(object.properties, name)) {
+        properties.set(name, { required: true, schema: {} });
+      }
+    }
+
     return { encoding, properties, required };
   }
 

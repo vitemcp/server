@@ -1530,6 +1530,66 @@ describe("building the request", () => {
     });
   });
 
+  // JSON Schema lets an object require a key it gives no schema, which then
+  // takes any value. Flattened, such a key was no argument of the tool, whose
+  // schema takes no other, so a body the API requires it in could not be sent
+  // at all (fastmcp#828).
+  describe("a body that requires a key it does not describe", () => {
+    const event = {
+      properties: { topic: { type: "string" } },
+      required: ["topic", "payload"],
+      type: "object",
+    };
+
+    const sendEvent = (schema: Record<string, unknown>): OpenApiDocument => ({
+      components: { schemas: { Event: event } },
+      info: { title: "Events", version: "1.0.0" },
+      openapi: "3.0.3",
+      paths: {
+        "/events": {
+          post: {
+            operationId: "sendEvent",
+            requestBody: {
+              content: { "application/json": { schema } },
+              required: true,
+            },
+          },
+        },
+      },
+      servers: [{ url: "https://api.example.test" }],
+    });
+
+    it.each([
+      { label: "in place", schema: event },
+      { label: "by reference", schema: { $ref: "#/components/schemas/Event" } },
+    ])("takes it as an argument of any value, $label", async ({ schema }) => {
+      const { calls, client } = await withRecordedCalls(sendEvent(schema));
+
+      const sent = await client.callTool({
+        arguments: { payload: { count: 2 }, topic: "orders" },
+        name: "sendEvent",
+      });
+
+      expect(sent.isError).toBeFalsy();
+      expect(JSON.parse(calls[0].body!)).toEqual({
+        payload: { count: 2 },
+        topic: "orders",
+      });
+    });
+
+    it("still requires it", async () => {
+      const { calls, client } = await withRecordedCalls(sendEvent(event));
+
+      const refused = await client.callTool({
+        arguments: { topic: "orders" },
+        name: "sendEvent",
+      });
+
+      expect(refused.isError).toBe(true);
+      expect(calls).toEqual([]);
+    });
+  });
+
   // An empty `properties` beside `additionalProperties` is how generators
   // write a dictionary. Flattened, it left the tool no argument to carry the
   // body in — only the query parameter that happens to share its name.
