@@ -1790,6 +1790,185 @@ describe("properties flagged on the definition they reference", () => {
   });
 });
 
+// OpenAPI has a `required` naming a `readOnly` property take effect on the
+// response only, and one naming a `writeOnly` property on the request only.
+// A rule or branch that names them requires them too. Left there, a server-set
+// `id` a `dependentRequired` rule named refused every call that did not invent
+// one, and a `password` a `then` branch named failed every response that did
+// not echo it (fastmcp#834).
+describe("read-only and write-only properties a rule or branch requires", () => {
+  const properties = {
+    id: { readOnly: true, type: "string" },
+    password: { type: "string", writeOnly: true },
+    token: { type: "string" },
+    user: { type: "string" },
+  };
+
+  type Seen = {
+    allOf?: unknown[];
+    properties?: Record<string, unknown>;
+  } & Record<string, unknown>;
+
+  /** `schema` as a request's body argument, and as a response. */
+  const seen = (
+    schema: Record<string, unknown>,
+    schemas: Record<string, OpenApiSchema> = {},
+  ) => {
+    const bindings = bind(
+      {
+        components: { schemas },
+        openapi: "3.1.0",
+        paths: {
+          "/accounts": {
+            get: {
+              responses: {
+                "200": {
+                  content: { "application/json": { schema } },
+                },
+              },
+            },
+            post: { requestBody: jsonBody(schema) },
+          },
+        },
+      },
+      true,
+    );
+    const of = (method: string) =>
+      bindings.find(({ route }) => route.method === method)!.binding;
+
+    return {
+      request: of("post").inputSchema.properties?.body as Seen,
+      response: of("get").outputSchema as Seen,
+    };
+  };
+
+  it("are left out of dependentRequired and dependencies lists, then an empty list and keyword", () => {
+    const { request, response } = seen({
+      dependencies: { token: ["id"] },
+      dependentRequired: { token: ["password"], user: ["id", "password"] },
+      properties,
+      type: "object",
+    });
+
+    expect(request).not.toHaveProperty("dependencies");
+    expect(request.dependentRequired).toEqual({
+      token: ["password"],
+      user: ["password"],
+    });
+    expect(response.dependencies).toEqual({ token: ["id"] });
+    expect(response.dependentRequired).toEqual({ user: ["id"] });
+  });
+
+  it("are left out of what a subschema applying to the same object requires", () => {
+    const { request, response } = seen({
+      // Each branch an object, as a response's output schema needs
+      allOf: [{ required: ["id", "user"], type: "object" }],
+      anyOf: [
+        { required: ["id"], type: "object" },
+        { required: ["token"], type: "object" },
+      ],
+      dependencies: { user: { required: ["password", "user"] } },
+      dependentSchemas: { token: { required: ["id", "token"] } },
+      else: { required: ["password"] },
+      // Left as written: dropping a name there would make the condition, or
+      // what it refuses, hold of other objects than the document says.
+      if: { required: ["id", "password"] },
+      not: { required: ["id", "password"] },
+      properties: {
+        ...properties,
+        // Another object, whose `id` is its own
+        owner: {
+          properties: { id: { type: "string" } },
+          required: ["id"],
+          type: "object",
+        },
+      },
+      then: { required: ["id", "password"] },
+      type: "object",
+    });
+
+    expect(request).toMatchObject({
+      allOf: [{ required: ["user"], type: "object" }],
+      dependencies: { user: { required: ["password", "user"] } },
+      dependentSchemas: { token: { required: ["token"] } },
+      else: { required: ["password"] },
+      if: { required: ["id", "password"] },
+      not: { required: ["id", "password"] },
+      then: { required: ["password"] },
+    });
+    expect(request.anyOf).toEqual([
+      { type: "object" },
+      { required: ["token"], type: "object" },
+    ]);
+    expect(request.properties?.owner).toHaveProperty("required", ["id"]);
+    expect(response).toMatchObject({
+      allOf: [{ required: ["id", "user"], type: "object" }],
+      anyOf: [
+        { required: ["id"], type: "object" },
+        { required: ["token"], type: "object" },
+      ],
+      dependencies: { user: { required: ["user"] } },
+      dependentSchemas: { token: { required: ["id", "token"] } },
+      if: { required: ["id", "password"] },
+      not: { required: ["id", "password"] },
+      then: { required: ["id"] },
+    });
+    expect(response.else).toEqual({});
+    expect(response.dependencies).toEqual({ user: { required: ["user"] } });
+  });
+
+  it("are left out when the object declares them in a definition it composes", () => {
+    const { request, response } = seen(
+      {
+        allOf: [
+          { $ref: "#/components/schemas/Account" },
+          { required: ["id", "password", "user"], type: "object" },
+        ],
+        dependentRequired: { user: ["id", "password"] },
+        required: ["id", "password", "user"],
+        type: "object",
+      },
+      { Account: { properties, type: "object" } },
+    );
+
+    expect(request.allOf?.[1]).toEqual({
+      required: ["password", "user"],
+      type: "object",
+    });
+    expect(request.dependentRequired).toEqual({ user: ["password"] });
+    expect(request.required).toEqual(["password", "user"]);
+    expect(response.allOf?.[1]).toEqual({
+      required: ["id", "user"],
+      type: "object",
+    });
+    expect(response.dependentRequired).toEqual({ user: ["id"] });
+    expect(response.required).toEqual(["id", "user"]);
+  });
+
+  it("stay in a request's oneOf branches, and leave a response's", () => {
+    const branches = [
+      { required: ["id"], type: "object" },
+      { required: ["password"], type: "object" },
+      { required: ["token"], type: "object" },
+    ];
+    const { request, response } = seen({
+      oneOf: branches,
+      properties,
+      type: "object",
+    });
+
+    // Left requiring nothing, a branch would match every body, so one that
+    // another branch matched would match two and be refused.
+    expect(request.oneOf).toEqual(branches);
+    // A response reads `oneOf` as `anyOf`, which any branch satisfies alone.
+    expect(response.anyOf).toEqual([
+      { required: ["id"], type: "object" },
+      { type: "object" },
+      { required: ["token"], type: "object" },
+    ]);
+  });
+});
+
 describe("output schemas", () => {
   const documentReturning = (
     schema: Record<string, unknown>,

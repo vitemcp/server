@@ -317,13 +317,18 @@ call to the tool failed. A pattern that still does not compile, such as one
 starting with Python's `(?i)`, is left out, and the API checks the value. A key
 like that becomes `.*`, so that the names it admitted are still let through.
 
-A `readOnly` property is not required in a tool's input, even where the
-schema's `required` lists it: OpenAPI applies that to the response only, and
-the server assigns the value — an `id`, a `created_at`. The flag counts on a
-definition the property references, directly, from an `allOf`, or from the one
-branch of an `anyOf` or `oneOf` beside `null`, as well as on the property
-itself. The property is still offered, and an output schema still requires it.
-That holds in a parameter's object as in a body's, written inline or referenced.
+A `readOnly` property is not required in a tool's input, even where the schema's
+`required` lists it: OpenAPI applies that to the response only, and the server
+assigns the value — an `id`, a `created_at`. Nor is it where a
+`dependentRequired` or `dependencies` rule names it, or the `required` of an
+`allOf`, `anyOf`, `then`, `else` or `dependentSchemas` branch, which describe
+the same object, where the object declares it itself or in a definition it
+composes. An `if`, a `not` and a request's `oneOf` branches keep the name, which
+would otherwise change what they match. The flag counts on a definition the
+property references, directly, from an `allOf`, or from the one branch of an
+`anyOf` or `oneOf` beside `null`, as well as on the property itself. The
+property is still offered, and an output schema still requires it. That holds in
+a parameter's object as in a body's, written inline or referenced.
 
 ## Responses
 
@@ -372,7 +377,9 @@ reusing the 200's does: neither can carry content.
 A `writeOnly` property is not required in an output schema, even where the
 schema's `required` lists it: OpenAPI applies that to the request only, and a
 response leaves the value out — a `password`, say. As with `readOnly`, the flag
-counts on a definition the property references. The request still requires it.
+counts on a definition the property references, and the same rules and branches
+leave the name out, as do the branches of a response's `oneOf`, read as `anyOf`.
+The request still requires it.
 
 A `oneOf` in a response is declared as `anyOf`, without its `discriminator`.
 The branches of a discriminated union usually overlap, each requiring only the

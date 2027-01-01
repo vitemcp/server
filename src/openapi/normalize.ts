@@ -39,6 +39,18 @@ const SCHEMA_MAP_KEYWORDS = new Set([
 ]);
 
 /**
+ * Keywords whose subschemas describe the object the schema holding them does,
+ * so a `required` list in one can name a property that schema declares.
+ *
+ * Not `if`, whose condition would then hold of objects the document says it
+ * does not, nor `not`, which would then refuse them. Nor a request's `oneOf`:
+ * a branch left requiring nothing matches every object, so one another branch
+ * matched would match two and be refused. A response reads `oneOf` as `anyOf`
+ * (see `schemaFor`), which any one branch satisfies.
+ */
+const SAME_OBJECT_KEYWORDS = new Set(["allOf", "anyOf", "else", "then"]);
+
+/**
  * Keywords holding instance data rather than sub-schemas. Descending into
  * these would rewrite a `$ref`-shaped key inside somebody's example payload.
  */
@@ -254,6 +266,11 @@ export const collectDefinitions = (
  * stands. A property may be flagged on the definition it references instead
  * (see `isMarked`), so `definitions` are the ones `schema`'s `$ref`s name.
  *
+ * A `dependentRequired` or `dependencies` rule requires a name as `required`
+ * does, and so does a branch that describes the same object, where that
+ * object declares the property: `enclosing` holds the schemas that do, with
+ * `schema` in a subschema of theirs (see `SAME_OBJECT_KEYWORDS`).
+ *
  * A response also reads each `oneOf` as `anyOf`. The branches of a
  * discriminated union usually overlap, each requiring only the discriminator,
  * so an answer meant for one matched several and failed `oneOf`: a valid
@@ -264,53 +281,93 @@ export const schemaFor = (
   schema: unknown,
   direction: "request" | "response",
   definitions: Record<string, OpenApiSchema>,
+  enclosing: readonly unknown[] = [],
 ): unknown => {
   if (Array.isArray(schema)) {
-    return schema.map((entry) => schemaFor(entry, direction, definitions));
+    return schema.map((entry) =>
+      schemaFor(entry, direction, definitions, enclosing),
+    );
   }
 
   if (!schema || typeof schema !== "object") {
     return schema;
   }
 
+  const otherDirectionOnly = direction === "request" ? "readOnly" : "writeOnly";
+  // This schema and those that describe the same object, with it in a
+  // subschema of theirs (see `SAME_OBJECT_KEYWORDS`).
+  const scopes = [schema, ...enclosing];
+  const kept = (names: unknown[]): unknown[] =>
+    names.filter(
+      (name) =>
+        typeof name !== "string" ||
+        !scopes.some((scope) =>
+          declaresMarked(scope, name, otherDirectionOnly, definitions),
+        ),
+    );
   const result: Record<string, unknown> = {};
 
   for (const [key, entry] of Object.entries(schema)) {
     if (VALUE_KEYWORDS.has(key)) {
       result[key] = entry;
     } else if (
+      (key === "dependencies" || key === "dependentRequired") &&
+      entry &&
+      typeof entry === "object" &&
+      !Array.isArray(entry)
+    ) {
+      // A rule that requires a name requires it as `required` does, and one
+      // left requiring none is left out, as is the keyword once none is left
+      // (fastmcp#834). A schema `dependencies` holds describes this object.
+      const rules = Object.entries(entry).flatMap(([name, rule]) => {
+        if (!Array.isArray(rule)) {
+          return [[name, schemaFor(rule, direction, definitions, scopes)]];
+        }
+
+        const names = kept(rule);
+
+        return names.length > 0 ? [[name, names]] : [];
+      });
+
+      if (rules.length > 0) {
+        result[key] = Object.fromEntries(rules);
+      }
+    } else if (
       SCHEMA_MAP_KEYWORDS.has(key) &&
       entry &&
       typeof entry === "object"
     ) {
+      // A `dependentSchemas` member describes this object; any other map's, a
+      // value in it or a definition of its own.
+      const within = key === "dependentSchemas" ? scopes : [];
+
       result[key] = Object.fromEntries(
         Object.entries(entry as Record<string, unknown>).map(
-          ([name, member]) => [name, schemaFor(member, direction, definitions)],
+          ([name, member]) => [
+            name,
+            schemaFor(member, direction, definitions, within),
+          ],
         ),
       );
     } else {
-      result[key] = schemaFor(entry, direction, definitions);
+      const sameObject =
+        SAME_OBJECT_KEYWORDS.has(key) ||
+        (key === "oneOf" && direction === "response");
+
+      result[key] = schemaFor(
+        entry,
+        direction,
+        definitions,
+        sameObject ? scopes : [],
+      );
     }
   }
 
-  const { properties, required } = result;
+  if (Array.isArray(result.required)) {
+    const names = kept(result.required);
 
-  if (Array.isArray(required) && properties && typeof properties === "object") {
-    const otherDirectionOnly =
-      direction === "request" ? "readOnly" : "writeOnly";
-    const kept = required.filter(
-      (name) =>
-        typeof name !== "string" ||
-        !Object.hasOwn(properties, name) ||
-        !isMarked(
-          (properties as Record<string, unknown>)[name],
-          otherDirectionOnly,
-          definitions,
-        ),
-    );
-
-    if (kept.length > 0) {
-      result.required = kept;
+    if (names.length > 0) {
+      result.required = names;
     } else {
       delete result.required;
     }
@@ -336,6 +393,60 @@ export const schemaFor = (
   }
 
   return result;
+};
+
+/**
+ * Whether `schema` declares a property `name` that `isMarked` finds flagged:
+ * among its own `properties`, or those of the definition its `$ref` names or
+ * of an `allOf` branch, which describe the same object. An object that takes
+ * its fields from a shared definition, as `allOf: [{ $ref: Base }, { required:
+ * [id] }]` does, requires them beside it.
+ *
+ * `seen` keeps a definition that references itself from being followed for
+ * ever.
+ */
+const declaresMarked = (
+  schema: unknown,
+  name: string,
+  flag: "readOnly" | "writeOnly",
+  definitions: Record<string, OpenApiSchema>,
+  seen = new Set<string>(),
+): boolean => {
+  if (!schema || typeof schema !== "object") {
+    return false;
+  }
+
+  const { $ref, allOf, properties } = schema as OpenApiSchema;
+
+  if (
+    properties &&
+    typeof properties === "object" &&
+    Object.hasOwn(properties, name) &&
+    isMarked((properties as Record<string, unknown>)[name], flag, definitions)
+  ) {
+    return true;
+  }
+
+  if (typeof $ref === "string" && $ref.startsWith("#/$defs/")) {
+    const definition = $ref.slice("#/$defs/".length);
+
+    if (!seen.has(definition)) {
+      seen.add(definition);
+
+      if (
+        declaresMarked(definitions[definition], name, flag, definitions, seen)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return (
+    Array.isArray(allOf) &&
+    allOf.some((branch) =>
+      declaresMarked(branch, name, flag, definitions, seen),
+    )
+  );
 };
 
 /**
