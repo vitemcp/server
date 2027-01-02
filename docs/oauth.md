@@ -224,6 +224,9 @@ user's first consent only: add `extraAuthorizationParams: { prompt: "consent" }`
 to get one at every sign-in, or `{ access_type: "online" }` to go without — see
 [Extra authorization parameters](#extra-authorization-parameters).
 
+The session's `email` is the user's address, from the ID token, and is set only
+when Google has verified it: `getAuthSession<GoogleSession>(auth).email`.
+
 ### GitHub
 
 Create an OAuth App under
@@ -278,6 +281,11 @@ Entra ID issues a refresh token only when the authorization request asks for
 after about an hour. `AzureProvider` adds it to every request it sends to
 Microsoft, so you don't need to list it in `scopes`, and clients are not offered
 it.
+
+The session's `upn` is the user principal name, from the ID token. Entra ID puts
+it in a v2.0 ID token only when the app registration asks for it as an optional
+claim, so without that it stays unset. It can change: don't key users by it, or
+decide access by it.
 
 Tenant-scoped providers often return an `iss` that differs from the
 authorization endpoint's origin. If so, set `upstreamIssuer` to the real issuer

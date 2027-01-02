@@ -100,6 +100,13 @@ const upstreamAuthorizationUrl = async (
   return new URL(authorization.headers.get("Location")!);
 };
 
+/** An upstream JWT carrying `claims`. The proxy decodes it unverified. */
+const upstreamJwt = (claims: unknown): string =>
+  [{ alg: "RS256", typ: "JWT" }, claims]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .concat("signature")
+    .join(".");
+
 describe("OAuthProvider", () => {
   const baseConfig = {
     authorizationEndpoint: "https://auth.example.com/authorize",
@@ -906,13 +913,6 @@ describe("session claims", () => {
     tokenEndpoint: "https://auth.example.com/token",
   };
 
-  /** An upstream JWT carrying `claims`. Passthrough decodes it unverified. */
-  const upstreamJwt = (claims: unknown): string =>
-    [{ alg: "RS256", typ: "JWT" }, claims]
-      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-      .concat("signature")
-      .join(".");
-
   it("carries the custom claims the upstream token passed through", async () => {
     const provider = new OAuthProvider(config);
 
@@ -974,4 +974,99 @@ describe("session claims", () => {
       }
     },
   );
+});
+
+// Both fields were typed, and never set: `email` read `undefined` for every
+// Google user, the default `email` scope notwithstanding (fastmcp#842).
+describe("provider session fields", () => {
+  const config = {
+    allowedRedirectUriPatterns: ["https://client.example.com/*"],
+    baseUrl: "http://localhost:8000",
+    clientId: "test-client-id",
+    clientSecret: "test-client-secret",
+    consentRequired: false,
+  };
+
+  /** The session of a user whose sign-in brought back `idToken`, if any. */
+  const sessionWith = async <T extends OAuthSession>(
+    provider: AuthProvider<T>,
+    idToken?: string,
+  ): Promise<T | undefined> => {
+    try {
+      return await signIn(provider, {
+        access_token: "upstream-access-token",
+        token_type: "Bearer",
+        ...(idToken !== undefined && { id_token: idToken }),
+      });
+    } finally {
+      provider.destroy();
+    }
+  };
+
+  it("gives a Google session the email its ID token says Google verified", async () => {
+    const session = await sessionWith(
+      new GoogleProvider(config),
+      upstreamJwt({ email: "ada@example.com", email_verified: true, sub: "1" }),
+    );
+
+    expect(session?.email).toBe("ada@example.com");
+  });
+
+  // An address Google has not verified may belong to someone else.
+  it.each([
+    ["does not say it is verified", { email: "ada@example.com", sub: "1" }],
+    [
+      "says it is not verified",
+      { email: "ada@example.com", email_verified: false, sub: "1" },
+    ],
+    ["has no email", { email_verified: true, sub: "1" }],
+  ])(
+    "gives a Google session no email when its ID token %s",
+    async (_label, claims) => {
+      const session = await sessionWith(
+        new GoogleProvider(config),
+        upstreamJwt(claims),
+      );
+
+      expect(session).toBeDefined();
+      expect(session).not.toHaveProperty("email");
+    },
+  );
+
+  it.each([
+    ["there is no ID token", undefined],
+    ["the ID token is opaque", "opaque-id-token"],
+    ["the ID token's payload is not JSON", "a.bm90IGpzb24.c"],
+  ])("gives a Google session no email when %s", async (_label, idToken) => {
+    // Claims passthrough warns, at sign-in, of a payload it cannot read.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const session = await sessionWith(new GoogleProvider(config), idToken);
+
+      expect(session).toBeDefined();
+      expect(session).not.toHaveProperty("email");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("gives an Azure session the upn its ID token carries", async () => {
+    const session = await sessionWith(
+      new AzureProvider(config),
+      upstreamJwt({ preferred_username: "ada", upn: "ada@contoso.com" }),
+    );
+
+    expect(session?.upn).toBe("ada@contoso.com");
+  });
+
+  it("gives an Azure session no upn when its ID token has none", async () => {
+    const session = await sessionWith(
+      new AzureProvider(config),
+      upstreamJwt({ preferred_username: "ada@outlook.com" }),
+    );
+
+    expect(session).toBeDefined();
+    expect(session).not.toHaveProperty("upn");
+  });
 });

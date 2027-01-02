@@ -7,6 +7,7 @@ import type { ClientIdMetadataOptions } from "../clientIdMetadata.js";
 import type { TokenStorage, UpstreamTokenSet } from "../types.js";
 
 import { OAuthProxy } from "../OAuthProxy.js";
+import { jwtClaims } from "../utils/claimsExtractor.js";
 import { withoutTrailingSlash } from "../utils/trailingSlash.js";
 
 /**
@@ -272,4 +273,21 @@ export abstract class AuthProvider<
 
   /** Get the token endpoint for this provider */
   protected abstract getTokenEndpoint(): string;
+
+  /**
+   * The claims of the upstream ID token, for a subclass to fill its session's
+   * own fields from. Read as `customClaimsPassthrough` reads them, signature
+   * unchecked, but whether or not it is on: it decides only what
+   * `session.claims` carries. `null` when there is no ID token, or it is opaque
+   * or malformed.
+   */
+  protected readIdTokenClaims(
+    upstreamTokens: UpstreamTokenSet,
+  ): null | Record<string, unknown> {
+    try {
+      return upstreamTokens.idToken ? jwtClaims(upstreamTokens.idToken) : null;
+    } catch {
+      return null;
+    }
+  }
 }

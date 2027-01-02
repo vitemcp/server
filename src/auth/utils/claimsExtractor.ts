@@ -5,6 +5,32 @@
 
 import type { CustomClaimsPassthroughConfig } from "../types.js";
 
+/**
+ * The claims of a JWT, read without checking its signature: sound only for a
+ * token taken straight from the upstream token endpoint, over TLS, which
+ * OpenID Connect Core §3.1.3.7 accepts in place of one. `null` for a token
+ * that is not a JWT, or whose payload is not a JSON object. Throws for a
+ * payload that is not JSON.
+ */
+export const jwtClaims = (token: string): null | Record<string, unknown> => {
+  const parts = token.split(".");
+  if (parts.length !== 3) {
+    return null;
+  }
+
+  const payload: unknown = JSON.parse(
+    Buffer.from(parts[1], "base64url").toString("utf-8"),
+  );
+
+  // A JWT's claims are a JSON object (RFC 7519 §7.2). An array or a string in
+  // its place has none: read as claims, it gave one per index.
+  return typeof payload === "object" &&
+    payload !== null &&
+    !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : null;
+};
+
 export class ClaimsExtractor {
   private config: CustomClaimsPassthroughConfig;
 
@@ -120,23 +146,7 @@ export class ClaimsExtractor {
    */
   private decodeJWTPayload(token: string): null | Record<string, unknown> {
     try {
-      const parts = token.split(".");
-      if (parts.length !== 3) {
-        return null;
-      }
-
-      // Decode the payload (middle part)
-      const payload: unknown = JSON.parse(
-        Buffer.from(parts[1], "base64url").toString("utf-8"),
-      );
-
-      // A JWT's claims are a JSON object (RFC 7519 §7.2). An array or a string
-      // in its place has none: read as claims, it gave one per index.
-      return typeof payload === "object" &&
-        payload !== null &&
-        !Array.isArray(payload)
-        ? (payload as Record<string, unknown>)
-        : null;
+      return jwtClaims(token);
     } catch (error) {
       // Invalid JWT format or JSON
       console.warn(`Failed to decode JWT payload: ${error}`);
