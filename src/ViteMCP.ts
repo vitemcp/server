@@ -2459,7 +2459,7 @@ const withTimeout = <T>(
   toolName: string,
 ): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const expire = () => {
       const error = new UserError(
         `Tool '${toolName}' timed out after ${timeout.ms}ms`,
         { timeoutMs: timeout.ms, toolName },
@@ -2469,7 +2469,18 @@ const withTimeout = <T>(
       // error the caller receives.
       timeout.controller.abort(error);
       reject(error);
-    }, timerDelay(timeout.ms));
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    // A negative `timeoutMs` is a deadline already past. A timer takes it as
+    // 1 ms, so a tool that settled within that millisecond succeeded, and
+    // only a slower one timed out (fastmcp#841). Expired here, before `work`
+    // can settle, every call times out.
+    if (timeout.ms < 0) {
+      expire();
+    } else {
+      timer = setTimeout(expire, timerDelay(timeout.ms));
+    }
 
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });

@@ -190,6 +190,40 @@ describe("context.signal", () => {
     },
   );
 
+  // A timer takes a negative delay as 1 ms, so a tool that settled within it
+  // succeeded, while a slower one timed out (fastmcp#841).
+  it("times out a tool whose timeoutMs is negative, however soon it returns", async () => {
+    let abortedDuring: boolean | undefined;
+
+    const server = new ViteMCP({ name: "Cancellation", version: "1.0.0" });
+
+    server.addTool({
+      description: "Returns at once",
+      execute: async (_args, context) => {
+        await Promise.resolve();
+        abortedDuring = context.signal.aborted;
+        return "done";
+      },
+      name: "fast",
+      parameters: z.object({}),
+      timeoutMs: -5,
+    });
+
+    await runWithTestServer({
+      run: async ({ client }) => {
+        const result = await client.callTool({ arguments: {}, name: "fast" });
+
+        expect(result).toMatchObject({
+          content: [{ text: "Tool 'fast' timed out after -5ms", type: "text" }],
+          isError: true,
+        });
+      },
+      server,
+    });
+
+    expect(abortedDuring).toBe(true);
+  });
+
   it("aborts when the client disconnects mid-call", async () => {
     const started = deferred<void>();
     const aborted = deferred<unknown>();
